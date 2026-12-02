@@ -189,11 +189,12 @@ export function createServer(deps = createDeps()) {
         return;
       }
 
-      // --- mock controls (fixture helpers; not a live Bitbucket/Jira client) ---
+      // --- mock controls (fixture helpers; not a live code-host client) ---
+      const codeHost = deps.codeHost ?? deps.bitbucket;
       const mockPrCi = url.pathname.match(/^\/api\/mock\/prs\/([^/]+)\/ci$/);
       if (req.method === "POST" && mockPrCi) {
         const body = (await readBody(req)) ?? {};
-        const pr = deps.bitbucket.setCi(decodeURIComponent(mockPrCi[1]), body.ci);
+        const pr = codeHost.setCi(decodeURIComponent(mockPrCi[1]), body.ci);
         send(res, 200, { ok: true, pr });
         return;
       }
@@ -201,7 +202,7 @@ export function createServer(deps = createDeps()) {
       const mockPrComment = url.pathname.match(/^\/api\/mock\/prs\/([^/]+)\/comment$/);
       if (req.method === "POST" && mockPrComment) {
         const body = (await readBody(req)) ?? {};
-        const entry = deps.bitbucket.addComment(
+        const entry = codeHost.addComment(
           decodeURIComponent(mockPrComment[1]),
           body.body ?? body.text ?? "",
           { author: body.author ?? "reviewer" },
@@ -213,7 +214,7 @@ export function createServer(deps = createDeps()) {
       const mockPrBehind = url.pathname.match(/^\/api\/mock\/prs\/([^/]+)\/behind$/);
       if (req.method === "POST" && mockPrBehind) {
         const body = (await readBody(req)) ?? {};
-        const pr = deps.bitbucket.setBehind(
+        const pr = codeHost.setBehind(
           decodeURIComponent(mockPrBehind[1]),
           body.behind !== false,
         );
@@ -224,7 +225,7 @@ export function createServer(deps = createDeps()) {
       const mockPrApproved = url.pathname.match(/^\/api\/mock\/prs\/([^/]+)\/approved$/);
       if (req.method === "POST" && mockPrApproved) {
         const body = (await readBody(req)) ?? {};
-        const pr = deps.bitbucket.setApproved(
+        const pr = codeHost.setApproved(
           decodeURIComponent(mockPrApproved[1]),
           body.approved !== false,
         );
