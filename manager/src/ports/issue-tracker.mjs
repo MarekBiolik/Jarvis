@@ -4,6 +4,7 @@ import {
   normalizeTrackers,
 } from "./issue-tracker/router.mjs";
 import { createJiraCloudIssueTrackerFactory } from "./issue-tracker/jira-cloud.mjs";
+import { createGitHubIssuesTrackerFactory } from "./issue-tracker/github-issues.mjs";
 
 /**
  * Missing / empty defaults.issueTrackers → fixture.
@@ -15,6 +16,7 @@ export function createIssueTrackerPort({
   env = process.env,
   fetchImpl,
   jiraApiBase,
+  githubApiBase,
 } = {}) {
   const trackers = normalizeTrackers(reposConfig?.defaults?.issueTrackers);
   if (trackers.length === 0) {
@@ -25,6 +27,11 @@ export function createIssueTrackerPort({
       env,
       fetchImpl,
       apiBase: jiraApiBase,
+    }),
+    github: createGitHubIssuesTrackerFactory({
+      env,
+      fetchImpl,
+      apiBase: githubApiBase,
     }),
     ...adapters,
   };
@@ -37,3 +44,9 @@ export {
   createJiraCloudIssueTracker,
   createJiraCloudIssueTrackerFactory,
 } from "./issue-tracker/jira-cloud.mjs";
+export {
+  createGitHubIssuesTracker,
+  createGitHubIssuesTrackerFactory,
+  encodeGitHubIssueKey,
+  parseGitHubIssueKey,
+} from "./issue-tracker/github-issues.mjs";
