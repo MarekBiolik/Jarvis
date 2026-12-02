@@ -4,24 +4,30 @@ import { upsertAssigned, loadTask, saveTask } from "./ledger.mjs";
  * Normalize inbound events from webhook or tick into ledger updates.
  *
  * Supported types:
- * - assigned: { type, key, title?, version? }
+ * - assigned: { type, key, title?, version?, tracker? }
  * - issue_updated: { type, key, title?, version?, comment? }
  * - comment: { type, key, comment: { body, author } }
  */
-export function intakeEvent(event, { jira } = {}) {
+export function intakeEvent(event, { issueTracker, jira } = {}) {
+  const tracker = issueTracker ?? jira;
   if (!event || !event.type) {
     throw new Error("intake event requires type");
   }
 
   switch (event.type) {
     case "assigned": {
-      const issue = jira?.get(event.key) ?? {
+      const issue = tracker?.get?.(event.key) ?? {
         key: event.key,
         title: event.title ?? event.key,
         version: event.version ?? "1",
+        tracker: event.tracker ?? "fixture",
       };
-      if (jira && event.upsert) {
-        jira.upsertIssue({
+      // get may be async on live trackers — callers that need live get should await separately.
+      if (issue && typeof issue.then === "function") {
+        throw new Error("intakeEvent assigned with async get: use reconcileAssigned");
+      }
+      if (tracker && event.upsert && typeof tracker.upsertIssue === "function") {
+        tracker.upsertIssue({
           key: event.key,
           title: event.title ?? issue.title,
           version: event.version ?? issue.version,
@@ -32,6 +38,7 @@ export function intakeEvent(event, { jira } = {}) {
         key: event.key,
         title: event.title ?? issue.title,
         version: event.version ?? issue.version ?? "1",
+        tracker: event.tracker ?? issue.tracker ?? "fixture",
       });
       return { ok: true, action: "upserted", task };
     }
@@ -39,8 +46,11 @@ export function intakeEvent(event, { jira } = {}) {
     case "issue_updated":
     case "comment": {
       let task = loadTask(event.key);
-      if (!task && jira) {
-        const issue = jira.get(event.key);
+      if (!task && tracker) {
+        const issue = tracker.get(event.key);
+        if (issue && typeof issue.then === "function") {
+          throw new Error("intakeEvent comment with async get: resolve issue first");
+        }
         if (issue) task = upsertAssigned(issue);
       }
       if (!task) return { ok: false, action: "unknown_key", key: event.key };
@@ -71,14 +81,20 @@ export function intakeEvent(event, { jira } = {}) {
 }
 
 /**
- * Reconcile assigned issues from Jira port into the ledger (no model).
+ * Reconcile assigned issues from the issue tracker port into the ledger (no model).
  */
-export function reconcileAssigned(jira) {
-  const assigned = jira.listAssigned();
+export async function reconcileAssigned(issueTracker) {
+  const assigned = await issueTracker.listAssigned();
   return assigned.map((issue) =>
     intakeEvent(
-      { type: "assigned", key: issue.key, title: issue.title, version: issue.version },
-      { jira },
+      {
+        type: "assigned",
+        key: issue.key,
+        title: issue.title,
+        version: issue.version,
+        tracker: issue.tracker,
+      },
+      { issueTracker },
     ),
   );
 }

@@ -9,7 +9,8 @@ if (!key) {
 }
 
 const deps = createDeps();
-const issue = deps.jira.get(key);
+const tracker = deps.issueTracker ?? deps.jira;
+const issue = await tracker.get(key);
 if (!issue) {
   console.error(`No fixture issue ${key}. Add it to fixtures/jira.json first.`);
   process.exit(1);
@@ -21,8 +22,9 @@ const intake = intakeEvent(
     key: issue.key,
     title: issue.title,
     version: issue.version,
+    tracker: issue.tracker,
   },
-  { jira: deps.jira },
+  { issueTracker: tracker },
 );
 
 const stepped = await stepTask(key, deps);

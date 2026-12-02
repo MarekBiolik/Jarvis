@@ -75,12 +75,16 @@ function consumeProposal(task) {
   return id;
 }
 
-async function applyAcceptedApprovals(task, { jira, codeHost }) {
+async function applyAcceptedApprovals(task, { issueTracker, jira, codeHost }) {
+  const tracker = issueTracker ?? jira;
   const actions = [];
   for (const approval of task.pendingApprovals.filter((a) => a.status === "accepted" && !a.executed)) {
     switch (approval.kind) {
       case "jira_comment":
-        await jira.comment(task.key, approval.draft);
+      case "tracker_comment":
+        await tracker.comment(task.key, approval.draft, {
+          trackerKind: task.tracker,
+        });
         break;
       case "pr_reply":
         await codeHost.reply(approval.meta.prId, approval.draft, {
@@ -122,8 +126,12 @@ function clearAttempt(task) {
   task.sessionAttempt = null;
 }
 
-function issueExtra(task, jira, extra = {}) {
-  const issue = jira?.get?.(task.key) ?? {
+function resolveIssue(issueTracker, key) {
+  return issueTracker?.get?.(key) ?? null;
+}
+
+function issueExtra(task, issueTracker, extra = {}) {
+  const issue = resolveIssue(issueTracker, task.key) ?? {
     key: task.key,
     title: task.title,
     description: "",
@@ -144,13 +152,14 @@ function issueExtra(task, jira, extra = {}) {
 /**
  * Branches stay records only — every phase uses scratch cwd until live git is wired.
  */
-async function launchSession(task, phase, { session, reposConfig, jira, extra = {} }) {
+async function launchSession(task, phase, { session, reposConfig, issueTracker, jira, extra = {} }) {
   if (hasRunningRun(task)) return null;
+  const tracker = issueTracker ?? jira;
 
   const branches = planBranches(task, reposConfig);
   task.branches = branches;
   const cwd = ensureScratch(task.key);
-  extra = issueExtra(task, jira, {
+  extra = issueExtra(task, tracker, {
     ...extra,
     branches,
     repos: reposConfig.repos,
@@ -185,7 +194,8 @@ async function launchSession(task, phase, { session, reposConfig, jira, extra = 
   return { deferred: false, run };
 }
 
-async function resumeOpenSession(task, { session, jira, reposConfig }) {
+async function resumeOpenSession(task, { session, issueTracker, jira, reposConfig }) {
+  const tracker = issueTracker ?? jira;
   const agentId = task.openAgentId;
   if (!agentId || !session.resume) return null;
   if (hasRunningRun(task)) return null;
@@ -202,7 +212,7 @@ async function resumeOpenSession(task, { session, jira, reposConfig }) {
     message: [
       message,
       "",
-      buildIssueContext(task, jira),
+      buildIssueContext(task, tracker),
     ].join("\n"),
     cwd,
   });
@@ -230,10 +240,10 @@ async function resumeOpenSession(task, { session, jira, reposConfig }) {
   return { deferred: false, run: result };
 }
 
-function buildIssueContext(task, jira) {
-  const issue = jira?.get?.(task.key);
+function buildIssueContext(task, issueTracker) {
+  const issue = resolveIssue(issueTracker, task.key);
   if (!issue) return `Task: ${task.key} — ${task.title}`;
-  return `Jira issue ${issue.key}: ${issue.title}\n${issue.description ?? ""}`;
+  return `Issue ${issue.key}: ${issue.title}\n${issue.description ?? ""}`;
 }
 
 function consumeFinishedBackground(task) {
@@ -436,7 +446,9 @@ function ciFingerprint(task) {
  * One step of the phase machine for a single task.
  */
 export async function stepTask(key, deps) {
-  const { jira, session, reposConfig = loadReposConfig() } = deps;
+  const { session, reposConfig = loadReposConfig() } = deps;
+  const issueTracker = deps.issueTracker ?? deps.jira;
+  const jira = issueTracker;
   const codeHost = deps.codeHost ?? deps.bitbucket;
   let task = loadTask(key);
   if (!task) return { key, skipped: true, reason: "missing" };
@@ -453,7 +465,7 @@ export async function stepTask(key, deps) {
     }
   }
 
-  const executed = await applyAcceptedApprovals(task, { jira, codeHost });
+  const executed = await applyAcceptedApprovals(task, { issueTracker, jira, codeHost });
   if (executed.length) {
     log.push({ type: "approvals_executed", kinds: executed });
     await refreshPrs(task, codeHost);
@@ -506,7 +518,7 @@ export async function stepTask(key, deps) {
     if (!task.plan) {
       // Human reply with existing open agent → resume instead of new launch
       if (task.humanReply && task.openAgentId) {
-        const resumed = await resumeOpenSession(task, { session, jira, reposConfig });
+        const resumed = await resumeOpenSession(task, { session, issueTracker, jira, reposConfig });
         if (resumed?.deferred) log.push({ type: "deferred", phase: "open", reason: "followup" });
         else if (resumed) {
           log.push({ type: "session", phase: "open", id: resumed.run.id, resume: true });
@@ -711,13 +723,13 @@ export async function stepAll(deps, { limit } = {}) {
  * Approvals + PR refresh only — no new sessions (used when parallel cap hit).
  */
 async function stepTaskLight(key, deps) {
-  const { jira } = deps;
+  const issueTracker = deps.issueTracker ?? deps.jira;
   const codeHost = deps.codeHost ?? deps.bitbucket;
   const task = loadTask(key);
   if (!task) return { key, skipped: true, reason: "missing" };
   const log = [];
   await refreshPrs(task, codeHost);
-  const executed = await applyAcceptedApprovals(task, { jira, codeHost });
+  const executed = await applyAcceptedApprovals(task, { issueTracker, codeHost });
   if (executed.length) log.push({ type: "approvals_executed", kinds: executed });
   maybeAdvanceAfterReady(task);
   maybeComplete(task);
