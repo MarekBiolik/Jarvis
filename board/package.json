@@ -1,0 +1,17 @@
+{
+  "name": "jarvis-second-brain",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Jarvis Second Brain — local map of global Cursor skills, rules and selected projects.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.3"
+  },
+  "scripts": {
+    "build": "node scripts/scan.mjs",
+    "usage": "node scripts/scan-usage.mjs",
+    "open": "node scripts/scan-usage.mjs && node scripts/scan.mjs && node scripts/open.mjs",
+    "serve": "npx --yes http-server -p 5210 -c-1 -s ."
+  }
+}
