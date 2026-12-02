@@ -13,7 +13,7 @@ function save(data, fixturePath) {
   writeJson(fixturePath, data);
 }
 
-/** Fixture issue tracker (today's Jira JSON). Includes simulation helpers. */
+/** Fixture issue tracker (JSON stand-in). Includes simulation helpers. */
 export function createFixtureIssueTracker({ fixturePath } = {}) {
   fixturePath = fixturePath ?? defaultFixture();
   return {

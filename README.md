@@ -13,7 +13,7 @@ npm run mock:assign -- PROJ-1
 npm run serve    # http://127.0.0.1:5211 chat pipeline from ledger; /orbit/ skill map
 ```
 
-Pipeline chat reads the ledger (`GET /api/pipeline`). Fixtures are the default; optional live GitHub/Bitbucket Cloud and Jira Cloud/GitHub Issues via `repos.json` + env tokens. Symulacja controls (or `/api/mock/...`) flip fixture CI and comments. Set `CURSOR_API_KEY` for live Cursor sessions.
+Pipeline chat reads the ledger (`GET /api/pipeline`). Fixtures are the default; optional live GitHub/Bitbucket Cloud and Jira Cloud/GitHub Issues via `repos.json` + env tokens. Simulation controls (or `/api/mock/...`) flip fixture CI and comments. Set `CURSOR_API_KEY` for live Cursor sessions.
 
 ## Second Brain board
 

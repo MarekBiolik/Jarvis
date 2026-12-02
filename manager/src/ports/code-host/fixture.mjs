@@ -111,7 +111,7 @@ export function createFixtureCodeHost({ fixturePath } = {}) {
       return pr;
     },
 
-    /** Test helpers / Symulacja */
+    /** Test helpers / Simulation UI */
     setCi(prId, ci) {
       const data = load(fixturePath);
       const pr = data.prs[prId];

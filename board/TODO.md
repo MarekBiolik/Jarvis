@@ -3,20 +3,20 @@
 ## Done
 
 - [x] Transcript usage scanner (manual) — `npm run usage` → `usage.json`
-  - Heurystyka: `Read` / path kończący się na `SKILL.md` w `~/.cursor/projects/*/agent-transcripts/**/*.jsonl`
-  - 1 hit = 1 skill × 1 plik transcriptu (nie lifetime Claude)
+  - Heuristic: `Read` / path ending in `SKILL.md` under `~/.cursor/projects/*/agent-transcripts/**/*.jsonl`
+  - 1 hit = 1 skill × 1 transcript file (not lifetime Claude usage)
 
 ## Next
 
-- [x] **HUD restyle** — ten sam board (3D / 2D / timeline / decks). Chrome: dark guide + akcent `#59CEF8`, nazwa **JARVIS**, logo celownik z wariantu B.
-- [ ] **Hook usage tracker** — dokładniejsze „od teraz”, bez skanowania historii
-  - Event: `preToolUse` / `beforeReadFile` (gdy path = `**/SKILL.md`)
-  - Typ: **command** hook (lokalny skrypt, nie prompt → bez tokenów modelu)
-  - Zachowanie: dopisz / upsert do `board/usage.json` (`usageCount++`, `lastUsedAt=now`)
-  - Scope: user hook (`~/.cursor/hooks.json`) albo project Jarvis
-  - Po wdrożeniu: transcripts = backfill / weryfikacja; hook = live counter
-  - Nie mieszać z prompt-hookami (koszt tokenów)
+- [x] **HUD restyle** — same board (3D / 2D / timeline / decks). Chrome: dark guide + accent `#59CEF8`, **JARVIS** name, crosshair logo from variant B.
+- [ ] **Hook usage tracker** — more accurate "from now on", without scanning history
+  - Event: `preToolUse` / `beforeReadFile` (when path = `**/SKILL.md`)
+  - Type: **command** hook (local script, not a prompt → no model tokens)
+  - Behavior: append / upsert `board/usage.json` (`usageCount++`, `lastUsedAt=now`)
+  - Scope: user hook (`~/.cursor/hooks.json`) or Jarvis project
+  - After ship: transcripts = backfill / verification; hook = live counter
+  - Do not mix with prompt-hooks (token cost)
 
-- [x] Podpiąć `usage.json` pod deck Skills na boardzie (last used / never used badge)
+- [x] Wire `usage.json` into the Skills deck on the board (last used / never used badge)
 
-- [ ] Opcjonalnie: merge transcript + hook w jednym `usage.json` (pola `fromTranscript` / `fromHook`)
+- [ ] Optional: merge transcript + hook into one `usage.json` (`fromTranscript` / `fromHook` fields)

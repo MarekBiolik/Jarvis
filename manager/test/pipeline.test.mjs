@@ -207,13 +207,13 @@ describe("pipeline loop", () => {
       sessionHandler: async () => {},
     });
     intakeEvent({ type: "assigned", key: "PROJ-1", version: "1" }, { jira: deps.jira });
-    await postTaskMessage("PROJ-1", "Użyj ISO dat", deps);
+    await postTaskMessage("PROJ-1", "Use ISO dates", deps);
 
     const file = path.join(taskDir("PROJ-1"), "transcript.jsonl");
     assert.ok(fs.existsSync(file));
     const text = fs.readFileSync(file, "utf8");
-    assert.match(text, /Użyj ISO dat/);
-    assert.equal(loadTask("PROJ-1").humanReply, "Użyj ISO dat");
+    assert.match(text, /Use ISO dates/);
+    assert.equal(loadTask("PROJ-1").humanReply, "Use ISO dates");
   });
 
   it("HTML serves ledger chat without sample demo", async () => {
@@ -229,7 +229,7 @@ describe("pipeline loop", () => {
     assert.match(home.text, /id="view-chat"/);
     assert.match(home.text, /id="live-badge">Ledger/);
     assert.doesNotMatch(home.text, /data-poc=/);
-    assert.doesNotMatch(home.text, /Próbka · 8 tasków/);
+    assert.doesNotMatch(home.text, /Sample · 8 tasks/);
     assert.equal(orbit.status, 200);
     assert.match(orbit.text, /id="graph"/);
   });
