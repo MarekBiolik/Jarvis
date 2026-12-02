@@ -1,10 +1,23 @@
-# Jarvis
+﻿# Jarvis
 
-Local second-brain board for Cursor skills, project rules and selected workspaces.
+Local second-brain board for Cursor skills, project rules and selected workspaces, plus a task manager backend for Jira-assigned work.
+
+## Task manager (backend)
+
+Phase machine under [`manager/`](manager/): open → implement → verify → maintain. Tick/webhook without a model; sessions only when there is work. Jira/Bitbucket are mocks for now. See [`manager/README.md`](manager/README.md).
+
+```powershell
+cd manager
+npm test
+npm run mock:assign -- PROJ-1
+npm run serve    # http://127.0.0.1:5211 chat pipeline from ledger; /orbit/ skill map
+```
+
+Pipeline chat reads the ledger (`GET /api/pipeline`). Jira/Bitbucket stay fixture mocks; use the Symulacja controls (or `/api/mock/...`) to flip CI and comments. Set `CURSOR_API_KEY` for live Cursor sessions.
 
 ## Second Brain board
 
-Interactive map inspired by Rubric-style "second brain" demos. Visual engine adapted from [Claude-Code-Second-Brain](https://github.com/AbdulDevHub/Claude-Code-Second-Brain) (MIT).
+Interactive map inspired by Rubric-style “second brain” demos. Visual engine adapted from [Claude-Code-Second-Brain](https://github.com/AbdulDevHub/Claude-Code-Second-Brain) (MIT).
 
 ```bash
 cd board

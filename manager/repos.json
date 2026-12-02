@@ -1,0 +1,23 @@
+{
+  "repos": [
+    {
+      "id": "app",
+      "label": "App",
+      "path": "E:/Work/GymManager",
+      "baseBranch": "main",
+      "ciGates": ["jenkins", "sonar"]
+    },
+    {
+      "id": "system-tests",
+      "label": "System tests",
+      "path": "E:/Work/GymManager-SystemTests",
+      "baseBranch": "main",
+      "ciGates": ["jenkins"]
+    }
+  ],
+  "defaults": {
+    "parallelRuns": 1,
+    "tickMinutes": 5,
+    "branchPrefix": "jarvis"
+  }
+}

@@ -1,0 +1,726 @@
+import path from "node:path";
+import {
+  addRun,
+  finishRun,
+  hasRunningRun,
+  loadTask,
+  queueApproval,
+  saveTask,
+  syncPrs,
+} from "./ledger.mjs";
+import { planBranches, loadReposConfig } from "./git/branches.mjs";
+import { ensureScratch } from "./git/scratch.mjs";
+import {
+  clearArtifact,
+  readArtifact,
+  writeProposalArtifact,
+} from "./ports/session.mjs";
+import { taskDir } from "./paths.mjs";
+import { exists } from "./fsutil.mjs";
+import {
+  clearRunStatus,
+  readRunStatus,
+  appendTranscript,
+} from "./pipeline.mjs";
+
+function anyCiPending(prs) {
+  return prs.some((pr) => !pr.merged && pr.ci === "pending");
+}
+
+function anyCiRed(prs) {
+  return prs.some((pr) => !pr.merged && pr.ci === "red");
+}
+
+function anyBehind(prs) {
+  return prs.some((pr) => !pr.merged && pr.behind);
+}
+
+function openReviewerComments(prs) {
+  return prs.flatMap((pr) =>
+    (pr.comments ?? [])
+      .filter((c) => c.author !== "jarvis")
+      .map((c) => ({ ...c, prId: pr.id, repoId: pr.repoId })),
+  );
+}
+
+function allDraftsReady(prs) {
+  return prs.length > 0 && prs.every((pr) => !pr.merged && !pr.draft);
+}
+
+function allMerged(prs) {
+  return prs.length > 0 && prs.every((pr) => pr.merged);
+}
+
+function allCiGreen(prs) {
+  return prs.length > 0 && prs.every((pr) => pr.merged || pr.ci === "green");
+}
+
+function refreshPrs(task, bitbucket) {
+  const live = bitbucket.listForKey(task.key);
+  syncPrs(task, live);
+  return task;
+}
+
+function consumeProposal(task) {
+  const proposal = readArtifact(task.key, "proposal.json");
+  if (!proposal) return null;
+  const id = proposal.id ?? `prop-${task.key}-${proposal.kind}-${Date.now()}`;
+  queueApproval(task, {
+    id,
+    kind: proposal.kind,
+    draft: proposal.draft ?? proposal.body ?? "",
+    meta: proposal.meta ?? {},
+  });
+  clearArtifact(task.key, "proposal.json");
+  return id;
+}
+
+function applyAcceptedApprovals(task, { jira, bitbucket }) {
+  const actions = [];
+  for (const approval of task.pendingApprovals.filter((a) => a.status === "accepted" && !a.executed)) {
+    switch (approval.kind) {
+      case "jira_comment":
+        jira.comment(task.key, approval.draft);
+        break;
+      case "pr_reply":
+        bitbucket.reply(approval.meta.prId, approval.draft, {
+          inReplyTo: approval.meta.inReplyTo ?? null,
+        });
+        break;
+      case "mark_ready":
+        bitbucket.markReady(approval.meta.prId);
+        break;
+      case "merge":
+        bitbucket.merge(approval.meta.prId);
+        break;
+      default:
+        throw new Error(`Unknown approval kind: ${approval.kind}`);
+    }
+    approval.executed = true;
+    approval.executedAt = new Date().toISOString();
+    actions.push(approval.kind);
+  }
+  if (task.pendingApprovals.every((a) => a.status !== "pending") && task.blocked === "approval") {
+    task.blocked = null;
+  }
+  return actions;
+}
+
+function attemptKey(phase, reason = "default") {
+  return `${phase}:${reason}`;
+}
+
+function alreadyAttempted(task, phase, reason = "default") {
+  return task.sessionAttempt === attemptKey(phase, reason);
+}
+
+function markAttempt(task, phase, reason = "default") {
+  task.sessionAttempt = attemptKey(phase, reason);
+}
+
+function clearAttempt(task) {
+  task.sessionAttempt = null;
+}
+
+function issueExtra(task, jira, extra = {}) {
+  const issue = jira?.get?.(task.key) ?? {
+    key: task.key,
+    title: task.title,
+    description: "",
+    comments: [],
+  };
+  return {
+    ...extra,
+    issue: {
+      key: issue.key ?? task.key,
+      title: issue.title ?? task.title,
+      description: issue.description ?? "",
+      comments: issue.comments ?? [],
+    },
+    humanReply: task.humanReply ?? extra.humanReply,
+  };
+}
+
+/**
+ * Branches stay records only — every phase uses scratch cwd until live git is wired.
+ */
+async function launchSession(task, phase, { session, reposConfig, jira, extra = {} }) {
+  if (hasRunningRun(task)) return null;
+
+  const branches = planBranches(task, reposConfig);
+  task.branches = branches;
+  const cwd = ensureScratch(task.key);
+  extra = issueExtra(task, jira, {
+    ...extra,
+    branches,
+    repos: reposConfig.repos,
+  });
+
+  const run = await session.launch({ phase, key: task.key, cwd, extra });
+  if (run.status === "deferred") {
+    task.lastDeferred = {
+      phase,
+      reason: run.reason,
+      at: new Date().toISOString(),
+    };
+    markAttempt(task, phase, extra.reason ?? "default");
+    return { deferred: true, run };
+  }
+
+  addRun(task, {
+    id: run.id,
+    agentId: run.agentId ?? run.id,
+    phase,
+    status: run.status === "finished" ? "finished" : "running",
+    startedAt: new Date().toISOString(),
+    finishedAt: run.status === "finished" ? new Date().toISOString() : undefined,
+  });
+
+  if (phase === "open") {
+    task.openAgentId = run.agentId ?? run.id;
+  }
+
+  markAttempt(task, phase, extra.reason ?? "default");
+  task.lastDeferred = null;
+  return { deferred: false, run };
+}
+
+async function resumeOpenSession(task, { session, jira, reposConfig }) {
+  const agentId = task.openAgentId;
+  if (!agentId || !session.resume) return null;
+  if (hasRunningRun(task)) return null;
+
+  const message =
+    task.humanReply ||
+    "Human provided a follow-up. Continue the open analysis with this new information.";
+  appendTranscript(task.key, { role: "you", text: message });
+
+  const cwd = ensureScratch(task.key);
+  const result = await session.resume({
+    key: task.key,
+    agentId,
+    message: [
+      message,
+      "",
+      buildIssueContext(task, jira),
+    ].join("\n"),
+    cwd,
+  });
+
+  task.humanReply = null;
+  markAttempt(task, "open", "followup");
+
+  if (result.status === "deferred") {
+    task.lastDeferred = {
+      phase: "open",
+      reason: result.reason,
+      at: new Date().toISOString(),
+    };
+    return { deferred: true, run: result };
+  }
+
+  addRun(task, {
+    id: `${result.id}-followup-${Date.now()}`,
+    agentId,
+    phase: "open",
+    status: result.status === "finished" ? "finished" : "running",
+    startedAt: new Date().toISOString(),
+    finishedAt: result.status === "finished" ? new Date().toISOString() : undefined,
+  });
+  return { deferred: false, run: result };
+}
+
+function buildIssueContext(task, jira) {
+  const issue = jira?.get?.(task.key);
+  if (!issue) return `Task: ${task.key} — ${task.title}`;
+  return `Jira issue ${issue.key}: ${issue.title}\n${issue.description ?? ""}`;
+}
+
+function consumeFinishedBackground(task) {
+  const status = readRunStatus(task.key);
+  if (!status) return false;
+  const runId = status.runId ?? status.agentId;
+  finishRun(task, runId, status.status === "error" ? "error" : "finished");
+  // Also match by agentId if id differs
+  for (const run of task.runs) {
+    if (run.status === "running" && (run.agentId === status.agentId || run.id === status.agentId)) {
+      run.status = status.status === "error" ? "error" : "finished";
+      run.finishedAt = status.finishedAt ?? new Date().toISOString();
+    }
+  }
+  clearRunStatus(task.key);
+  return true;
+}
+
+function ingestOpenArtifacts(task) {
+  const plan = readArtifact(task.key, "plan.json");
+  if (plan) {
+    task.plan = {
+      path: path.join(taskDir(task.key), "plan.json"),
+      basedOn: plan.basedOn ?? task.issueVersion,
+      summary: plan.summary ?? null,
+    };
+    if (Array.isArray(plan.subtasks)) {
+      task.subtasks = plan.subtasks.map((s) => ({
+        id: s.id,
+        title: s.title ?? s.id,
+        repoIds: s.repoIds ?? [],
+        status: s.status ?? "pending",
+      }));
+    }
+    task.phase = "implement";
+    task.blocked = null;
+    task.humanReply = null;
+    clearAttempt(task);
+    clearArtifact(task.key, "clarify.json");
+    return "plan";
+  }
+
+  const clarify = readArtifact(task.key, "clarify.json");
+  if (clarify) {
+    consumeProposal(task);
+    if (!task.pendingApprovals.some((a) => a.status === "pending" && a.kind === "jira_comment")) {
+      const draft =
+        clarify.jiraDraft ??
+        `Questions on ${task.key}:\n${(clarify.questions ?? []).map((q, i) => `${i + 1}. ${q}`).join("\n")}`;
+      writeProposalArtifact(task.key, {
+        id: `jira-comment-${task.key}`,
+        kind: "jira_comment",
+        draft,
+        meta: { fromClarify: true },
+      });
+      consumeProposal(task);
+    }
+    return "clarify";
+  }
+
+  consumeProposal(task);
+  return null;
+}
+
+function ingestImplementArtifacts(task, bitbucket) {
+  const result = readArtifact(task.key, "implement.json");
+  if (!result) return null;
+
+  const repoIds =
+    result.repoIds ??
+    task.branches?.map((b) => b.repoId) ??
+    [];
+  const uniqueRepos = [...new Set(repoIds)];
+  for (const repoId of uniqueRepos) {
+    const branch =
+      task.branches?.find((b) => b.repoId === repoId)?.branch ??
+      `jarvis/${task.key}/main`;
+    bitbucket.openDraft({
+      key: task.key,
+      repoId,
+      branch,
+      title: `${task.key}: ${task.title || repoId}`,
+    });
+  }
+  for (const sub of task.subtasks) {
+    sub.status = "done";
+  }
+  clearArtifact(task.key, "implement.json");
+  refreshPrs(task, bitbucket);
+  if (task.prs.length > 0) {
+    task.phase = "verify";
+    task.blocked = null;
+    clearAttempt(task);
+  }
+  return "implemented";
+}
+
+function ingestVerifyArtifacts(task) {
+  const verdict = readArtifact(task.key, "verdict.json");
+  if (!verdict) {
+    consumeProposal(task);
+    return null;
+  }
+
+  clearArtifact(task.key, "verdict.json");
+
+  if (verdict.action === "fix") {
+    if (anyCiPending(task.prs)) {
+      task.blocked = "waiting_ci";
+      return "waiting_ci";
+    }
+    task.blocked = null;
+    return "fix";
+  }
+
+  if (verdict.action === "ready") {
+    for (const pr of task.prs.filter((p) => p.draft)) {
+      writeProposalArtifact(task.key, {
+        id: `mark-ready-${pr.id}`,
+        kind: "mark_ready",
+        draft: `Mark PR ${pr.id} (${pr.repoId}) ready for review`,
+        meta: { prId: pr.id },
+      });
+      consumeProposal(task);
+    }
+    return "ready_proposed";
+  }
+
+  if (verdict.action === "reimplement") {
+    task.phase = "implement";
+    task.blocked = null;
+    clearAttempt(task);
+    return "reimplement";
+  }
+
+  if (verdict.action === "replan") {
+    task.phase = "open";
+    task.plan = null;
+    task.blocked = "replan";
+    clearAttempt(task);
+    return "replan";
+  }
+
+  return null;
+}
+
+function ingestMaintainArtifacts(task) {
+  const verdict = readArtifact(task.key, "verdict.json");
+  if (verdict) {
+    clearArtifact(task.key, "verdict.json");
+    if (verdict.action === "reimplement") {
+      task.phase = "implement";
+      task.blocked = null;
+      clearAttempt(task);
+      return "reimplement";
+    }
+    if (verdict.action === "replan") {
+      task.phase = "open";
+      task.plan = null;
+      task.blocked = "replan";
+      clearAttempt(task);
+      return "replan";
+    }
+  }
+
+  const proposal = readArtifact(task.key, "proposal.json");
+  if (proposal) {
+    consumeProposal(task);
+    return "proposal";
+  }
+  return null;
+}
+
+function maybeAdvanceAfterReady(task) {
+  if (
+    task.phase === "verify" &&
+    allDraftsReady(task.prs) &&
+    allCiGreen(task.prs)
+  ) {
+    task.phase = "maintain";
+    task.blocked = null;
+    clearAttempt(task);
+  }
+}
+
+function maybeComplete(task) {
+  if (task.phase === "maintain" && allMerged(task.prs)) {
+    task.phase = "done";
+    task.blocked = null;
+  }
+}
+
+function ciFingerprint(task) {
+  return (task.prs ?? [])
+    .map((p) => `${p.id}:${p.ci}:${p.behind}:${p.draft}:${p.approved}:${(p.comments ?? []).length}`)
+    .join("|");
+}
+
+/**
+ * One step of the phase machine for a single task.
+ */
+export async function stepTask(key, deps) {
+  const { jira, bitbucket, session, reposConfig = loadReposConfig() } = deps;
+  let task = loadTask(key);
+  if (!task) return { key, skipped: true, reason: "missing" };
+
+  const log = [];
+  const prevCi = ciFingerprint(task);
+
+  refreshPrs(task, bitbucket);
+  const nextCi = ciFingerprint(task);
+  if (prevCi !== nextCi) {
+    // CI / PR state changed — allow a new session attempt for verify/maintain.
+    if (task.phase === "verify" || task.phase === "maintain") {
+      clearAttempt(task);
+    }
+  }
+
+  const executed = applyAcceptedApprovals(task, { jira, bitbucket });
+  if (executed.length) {
+    log.push({ type: "approvals_executed", kinds: executed });
+    refreshPrs(task, bitbucket);
+    clearAttempt(task);
+  }
+
+  if (consumeFinishedBackground(task)) {
+    log.push({ type: "run_finished" });
+  }
+
+  maybeAdvanceAfterReady(task);
+  maybeComplete(task);
+
+  if (task.phase === "done") {
+    saveTask(task);
+    return { key, phase: task.phase, log: [...log, { type: "done" }] };
+  }
+
+  if (hasRunningRun(task)) {
+    saveTask(task);
+    return { key, phase: task.phase, log: [...log, { type: "busy" }] };
+  }
+
+  // Process artifacts from a just-finished fake/live session
+  if (task.phase === "open") {
+    const ingested = ingestOpenArtifacts(task);
+    if (ingested) log.push({ type: "ingest", result: ingested });
+  } else if (task.phase === "implement") {
+    const ingested = ingestImplementArtifacts(task, bitbucket);
+    if (ingested) log.push({ type: "ingest", result: ingested });
+  } else if (task.phase === "verify") {
+    const ingested = ingestVerifyArtifacts(task);
+    if (ingested) log.push({ type: "ingest", result: ingested });
+  } else if (task.phase === "maintain") {
+    const ingested = ingestMaintainArtifacts(task);
+    if (ingested) log.push({ type: "ingest", result: ingested });
+  }
+
+  maybeAdvanceAfterReady(task);
+  maybeComplete(task);
+
+  if (task.pendingApprovals.some((a) => a.status === "pending")) {
+    task.blocked = "approval";
+    saveTask(task);
+    return { key, phase: task.phase, blocked: task.blocked, log };
+  }
+
+  // --- decide next work ---
+  if (task.phase === "open") {
+    if (!task.plan) {
+      // Human reply with existing open agent → resume instead of new launch
+      if (task.humanReply && task.openAgentId) {
+        const resumed = await resumeOpenSession(task, { session, jira, reposConfig });
+        if (resumed?.deferred) log.push({ type: "deferred", phase: "open", reason: "followup" });
+        else if (resumed) {
+          log.push({ type: "session", phase: "open", id: resumed.run.id, resume: true });
+          if (resumed.run.status === "finished") {
+            const ingested = ingestOpenArtifacts(task);
+            if (ingested) log.push({ type: "ingest", result: ingested });
+          }
+        }
+      } else if (!alreadyAttempted(task, "open")) {
+        const launched = await launchSession(task, "open", { session, reposConfig, jira });
+        if (launched?.deferred) log.push({ type: "deferred", phase: "open" });
+        else if (launched) {
+          log.push({ type: "session", phase: "open", id: launched.run.id });
+          if (launched.run.status === "finished") {
+            const ingested = ingestOpenArtifacts(task);
+            if (ingested) log.push({ type: "ingest", result: ingested });
+            if (!ingested && !task.pendingApprovals.some((a) => a.status === "pending")) {
+              task.blocked = "no_artifact";
+              log.push({ type: "no_artifact", phase: "open" });
+            }
+          }
+        }
+      }
+      // Deferred / already-attempted: leave blocked as-is (chat shows lastDeferred).
+    }
+  } else if (task.phase === "implement") {
+    planBranches(task, reposConfig);
+    task.branches = planBranches(task, reposConfig);
+    if (
+      !exists(path.join(taskDir(task.key), "implement.json")) &&
+      task.prs.length === 0 &&
+      !alreadyAttempted(task, "implement")
+    ) {
+      const launched = await launchSession(task, "implement", { session, reposConfig, jira });
+      if (launched?.deferred) log.push({ type: "deferred", phase: "implement" });
+      else if (launched) {
+        log.push({ type: "session", phase: "implement", id: launched.run.id });
+        if (launched.run.status === "finished") {
+          const ingested = ingestImplementArtifacts(task, bitbucket);
+          if (ingested) log.push({ type: "ingest", result: ingested });
+          if (!ingested) {
+            task.blocked = "no_artifact";
+            log.push({ type: "no_artifact", phase: "implement" });
+          }
+        }
+      }
+    }
+  } else if (task.phase === "verify" || task.phase === "maintain") {
+    if (anyCiPending(task.prs)) {
+      task.blocked = "waiting_ci";
+      log.push({ type: "waiting_ci" });
+      saveTask(task);
+      return { key, phase: task.phase, blocked: task.blocked, log };
+    }
+
+    if (anyBehind(task.prs)) {
+      for (const pr of task.prs.filter((p) => p.behind && !p.merged)) {
+        bitbucket.rebase(pr.id);
+        log.push({ type: "rebase", prId: pr.id });
+      }
+      refreshPrs(task, bitbucket);
+      task.blocked = "waiting_ci";
+      clearAttempt(task);
+      saveTask(task);
+      return { key, phase: task.phase, blocked: task.blocked, log };
+    }
+
+    if (anyCiRed(task.prs)) {
+      if (!alreadyAttempted(task, task.phase, "ci_red")) {
+        const launched = await launchSession(task, task.phase, {
+          session,
+          reposConfig,
+          jira,
+          extra: { reason: "ci_red" },
+        });
+        if (launched?.deferred) log.push({ type: "deferred", phase: task.phase, reason: "ci_red" });
+        else if (launched) {
+          log.push({ type: "session", phase: task.phase, reason: "ci_red", id: launched.run.id });
+          if (launched.run.status === "finished") {
+            const verdict = readArtifact(task.key, "verdict.json");
+            if (verdict?.action === "ci_fix") {
+              for (const pr of task.prs.filter((p) => p.ci === "red")) {
+                bitbucket.setCi(pr.id, "pending");
+              }
+              clearArtifact(task.key, "verdict.json");
+              refreshPrs(task, bitbucket);
+              task.blocked = "waiting_ci";
+              clearAttempt(task);
+            }
+          }
+        }
+      }
+      saveTask(task);
+      return { key, phase: task.phase, blocked: task.blocked, log };
+    }
+
+    task.blocked = null;
+
+    if (task.phase === "verify") {
+      if (!alreadyAttempted(task, "verify")) {
+        const launched = await launchSession(task, "verify", { session, reposConfig, jira });
+        if (launched?.deferred) log.push({ type: "deferred", phase: "verify" });
+        else if (launched) {
+          log.push({ type: "session", phase: "verify", id: launched.run.id });
+          if (launched.run.status === "finished") {
+            const ingested = ingestVerifyArtifacts(task);
+            if (ingested) log.push({ type: "ingest", result: ingested });
+            if (!ingested && !task.pendingApprovals.some((a) => a.status === "pending")) {
+              task.blocked = "no_artifact";
+              log.push({ type: "no_artifact", phase: "verify" });
+            }
+          }
+        }
+      }
+    } else {
+      const comments = openReviewerComments(task.prs);
+      const unanswered = comments.filter(
+        (c) =>
+          !task.prs
+            .find((p) => p.id === c.prId)
+            ?.comments?.some((r) => r.author === "jarvis" && r.inReplyTo === c.id),
+      );
+
+      if (unanswered.length > 0) {
+        if (!alreadyAttempted(task, "maintain", "review_comments")) {
+          const launched = await launchSession(task, "maintain", {
+            session,
+            reposConfig,
+            jira,
+            extra: { reason: "review_comments", comments: unanswered },
+          });
+          if (launched?.deferred) log.push({ type: "deferred", phase: "maintain" });
+          else if (launched) {
+            log.push({ type: "session", phase: "maintain", reason: "comments", id: launched.run.id });
+            if (launched.run.status === "finished") {
+              const ingested = ingestMaintainArtifacts(task);
+              if (ingested) log.push({ type: "ingest", result: ingested });
+            }
+          }
+        }
+      } else if (
+        task.prs.every((p) => p.approved && p.ci === "green" && !p.draft && !p.merged) &&
+        unanswered.length === 0
+      ) {
+        for (const pr of task.prs.filter((p) => !p.merged)) {
+          if (
+            !task.pendingApprovals.some(
+              (a) => a.kind === "merge" && a.meta?.prId === pr.id && a.status === "pending",
+            )
+          ) {
+            writeProposalArtifact(task.key, {
+              id: `merge-${pr.id}`,
+              kind: "merge",
+              draft: `Merge PR ${pr.id} (${pr.repoId}) for ${task.key}`,
+              meta: { prId: pr.id },
+            });
+            consumeProposal(task);
+            log.push({ type: "merge_proposed", prId: pr.id });
+          }
+        }
+      }
+    }
+  }
+
+  maybeAdvanceAfterReady(task);
+  maybeComplete(task);
+  saveTask(task);
+  return { key, phase: task.phase, blocked: task.blocked, log };
+}
+
+export async function stepAll(deps, { limit } = {}) {
+  const { listTasks } = await import("./ledger.mjs");
+  const tasks = listTasks().filter((t) => t.phase !== "done");
+  const parallel = limit ?? deps.reposConfig?.defaults?.parallelRuns ?? 1;
+  const results = [];
+  let launchedThisTick = 0;
+
+  for (const task of tasks) {
+    const alreadyRunning = hasRunningRun(task);
+    // Still process approvals / CI refresh even at capacity; block new launches.
+    if (!alreadyRunning && launchedThisTick >= parallel) {
+      const light = await stepTaskLight(task.key, deps);
+      results.push(light);
+      continue;
+    }
+    const result = await stepTask(task.key, deps);
+    results.push(result);
+    if (result.log?.some((e) => e.type === "session")) launchedThisTick += 1;
+  }
+  return results;
+}
+
+/**
+ * Approvals + PR refresh only — no new sessions (used when parallel cap hit).
+ */
+async function stepTaskLight(key, deps) {
+  const { jira, bitbucket } = deps;
+  const task = loadTask(key);
+  if (!task) return { key, skipped: true, reason: "missing" };
+  const log = [];
+  refreshPrs(task, bitbucket);
+  const executed = applyAcceptedApprovals(task, { jira, bitbucket });
+  if (executed.length) log.push({ type: "approvals_executed", kinds: executed });
+  maybeAdvanceAfterReady(task);
+  maybeComplete(task);
+  saveTask(task);
+  return { key, phase: task.phase, blocked: task.blocked, log: [...log, { type: "capped" }] };
+}
+
+export {
+  anyCiPending,
+  anyCiRed,
+  openReviewerComments,
+  applyAcceptedApprovals,
+  consumeProposal,
+  refreshPrs,
+  clearAttempt,
+};

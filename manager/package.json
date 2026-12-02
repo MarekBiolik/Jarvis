@@ -1,0 +1,19 @@
+{
+  "name": "jarvis-task-manager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Jarvis task manager — ledger, phase machine, mock Jira/Bitbucket ports",
+  "engines": {
+    "node": ">=18.3"
+  },
+  "scripts": {
+    "tick": "node src/tick.mjs",
+    "serve": "node src/server.mjs",
+    "mock:assign": "node src/mock-assign.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@cursor/sdk": "^1.0.0"
+  }
+}

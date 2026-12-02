@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pl" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JARVIS · Pipeline</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><circle cx='24' cy='24' r='20' fill='none' stroke='%2359CEF8' stroke-width='1.5' stroke-dasharray='3 4'/><circle cx='24' cy='24' r='11' fill='none' stroke='%2359CEF8' stroke-width='1.6'/><circle cx='24' cy='24' r='3' fill='%2359CEF8'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&family=Roboto:wght@400;500;700&family=Saira:wght@600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+        <circle class="spin" cx="24" cy="24" r="21" fill="none" stroke="#59CEF8" stroke-opacity=".55" stroke-dasharray="3 4"/>
+        <circle cx="24" cy="24" r="13" fill="none" stroke="#59CEF8" stroke-width="1.6"/>
+        <path d="M24 3.5v6.5M24 38v6.5M3.5 24h6.5M38 24h6.5" fill="none" stroke="#B0B0B0" stroke-width="1.4" stroke-linecap="round"/>
+        <circle cx="24" cy="24" r="3.2" fill="#59CEF8"/>
+      </svg>
+      <div>
+        <h1>JARVIS</h1>
+        <p class="eyebrow">Pipeline</p>
+        <p class="hint" id="hint">Waiting / Working / Hold z legera. Napisz do sesji albo zaakceptuj szkic.</p>
+      </div>
+    </div>
+    <nav class="modes" aria-label="Widoki">
+      <a class="mode on" href="/" aria-current="page">Pipeline</a>
+      <a class="mode" href="/orbit/">Orbita</a>
+    </nav>
+    <p class="badge" id="live-badge">Ledger</p>
+  </header>
+
+  <main id="stage">
+    <section id="view-chat" class="view on"></section>
+  </main>
+  <p class="status" id="status" role="status"></p>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
