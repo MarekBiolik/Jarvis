@@ -1,6 +1,6 @@
 # Jarvis Task Manager (backend)
 
-Local phase machine for Jira-assigned work. No model in the tick loop — sessions start only when there is real work.
+Local phase machine for tracker-assigned work (fixture by default; optional Jira Cloud and/or GitHub Issues). Code hosts default to a fixture; optional GitHub and/or Bitbucket Cloud via `repos.json`. No model in the tick loop — sessions start only when there is real work.
 
 ## Phases
 
@@ -27,4 +27,4 @@ Useful endpoints: `GET /api/pipeline` (chat UI), `GET /api/board`, `POST /api/in
 
 Mock helpers (fixtures only): `POST /api/mock/prs/:id/ci`, `.../comment`, `.../behind`, `.../approved`, `POST /api/mock/issues/:key/comment`.
 
-Jira and Bitbucket stay fixture mocks under `fixtures/`. Branches are ledger records only — no local checkout. Set `CURSOR_API_KEY` to launch real local Cursor SDK sessions; without it, tick records a deferred launch and spends no tokens. `npm run serve` ticks on an interval from `repos.json` (`defaults.tickMinutes`).
+Without `defaults.codeHosts` / `defaults.issueTrackers`, fixtures under `fixtures/` drive the machine (Symulacja). To enable live Cloud APIs, set those lists in `repos.json` and provide env tokens (`GITHUB_TOKEN`, `BITBUCKET_TOKEN`, `JIRA_BASE_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN`). GitHub Issues also needs `defaults.githubIssues` (`{ owner, repo }` or `{ repoId }`). Branches are ledger records only — no local checkout. Set `CURSOR_API_KEY` to launch real local Cursor SDK sessions; without it, tick records a deferred launch and spends no tokens. `npm run serve` ticks on an interval from `repos.json` (`defaults.tickMinutes`).
