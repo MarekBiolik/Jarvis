@@ -73,7 +73,7 @@ function fakeAdapter(host, store) {
 }
 
 describe("code host router", () => {
-  it("routes openDraft per repo.host and prefixes PR ids", () => {
+  it("routes openDraft per repo.host and prefixes PR ids", async () => {
     const ghStore = { next: 1, prs: [] };
     const bbStore = { next: 1, prs: [] };
     const reposConfig = {
@@ -91,13 +91,13 @@ describe("code host router", () => {
       },
     });
 
-    const ghPr = router.openDraft({
+    const ghPr = await router.openDraft({
       key: "PROJ-1",
       repoId: "app",
       branch: "jarvis/PROJ-1/main",
       title: "PROJ-1: app",
     });
-    const bbPr = router.openDraft({
+    const bbPr = await router.openDraft({
       key: "PROJ-1",
       repoId: "tests",
       branch: "jarvis/PROJ-1/main",
@@ -107,12 +107,12 @@ describe("code host router", () => {
     assert.equal(ghPr.id, "github:app:1");
     assert.equal(bbPr.id, "bitbucket:tests:1");
 
-    const listed = router.listForKey("PROJ-1");
+    const listed = await router.listForKey("PROJ-1");
     assert.equal(listed.length, 2);
     assert.ok(listed.every((p) => p.id.includes(":")));
   });
 
-  it("filters listForKey by branch/title match rule", () => {
+  it("filters listForKey by branch/title match rule", async () => {
     const store = { next: 1, prs: [] };
     const adapterFactory = (repo) => {
       const inner = fakeAdapter("github", store)(repo);
@@ -145,7 +145,7 @@ describe("code host router", () => {
       },
       adapters: { github: adapterFactory },
     });
-    const listed = router.listForKey("PROJ-1");
+    const listed = await router.listForKey("PROJ-1");
     assert.equal(listed.length, 1);
     assert.equal(listed[0].id, "github:app:9");
   });

@@ -55,8 +55,8 @@ function allCiGreen(prs) {
   return prs.length > 0 && prs.every((pr) => pr.merged || pr.ci === "green");
 }
 
-function refreshPrs(task, codeHost) {
-  const live = codeHost.listForKey(task.key);
+async function refreshPrs(task, codeHost) {
+  const live = await codeHost.listForKey(task.key);
   syncPrs(task, live);
   return task;
 }
@@ -75,23 +75,23 @@ function consumeProposal(task) {
   return id;
 }
 
-function applyAcceptedApprovals(task, { jira, codeHost }) {
+async function applyAcceptedApprovals(task, { jira, codeHost }) {
   const actions = [];
   for (const approval of task.pendingApprovals.filter((a) => a.status === "accepted" && !a.executed)) {
     switch (approval.kind) {
       case "jira_comment":
-        jira.comment(task.key, approval.draft);
+        await jira.comment(task.key, approval.draft);
         break;
       case "pr_reply":
-        codeHost.reply(approval.meta.prId, approval.draft, {
+        await codeHost.reply(approval.meta.prId, approval.draft, {
           inReplyTo: approval.meta.inReplyTo ?? null,
         });
         break;
       case "mark_ready":
-        codeHost.markReady(approval.meta.prId);
+        await codeHost.markReady(approval.meta.prId);
         break;
       case "merge":
-        codeHost.merge(approval.meta.prId);
+        await codeHost.merge(approval.meta.prId);
         break;
       default:
         throw new Error(`Unknown approval kind: ${approval.kind}`);
@@ -298,7 +298,7 @@ function ingestOpenArtifacts(task) {
   return null;
 }
 
-function ingestImplementArtifacts(task, codeHost) {
+async function ingestImplementArtifacts(task, codeHost) {
   const result = readArtifact(task.key, "implement.json");
   if (!result) return null;
 
@@ -311,7 +311,7 @@ function ingestImplementArtifacts(task, codeHost) {
     const branch =
       task.branches?.find((b) => b.repoId === repoId)?.branch ??
       `jarvis/${task.key}/main`;
-    codeHost.openDraft({
+    await codeHost.openDraft({
       key: task.key,
       repoId,
       branch,
@@ -322,7 +322,7 @@ function ingestImplementArtifacts(task, codeHost) {
     sub.status = "done";
   }
   clearArtifact(task.key, "implement.json");
-  refreshPrs(task, codeHost);
+  await refreshPrs(task, codeHost);
   if (task.prs.length > 0) {
     task.phase = "verify";
     task.blocked = null;
@@ -444,7 +444,7 @@ export async function stepTask(key, deps) {
   const log = [];
   const prevCi = ciFingerprint(task);
 
-  refreshPrs(task, codeHost);
+  await refreshPrs(task, codeHost);
   const nextCi = ciFingerprint(task);
   if (prevCi !== nextCi) {
     // CI / PR state changed — allow a new session attempt for verify/maintain.
@@ -453,10 +453,10 @@ export async function stepTask(key, deps) {
     }
   }
 
-  const executed = applyAcceptedApprovals(task, { jira, codeHost });
+  const executed = await applyAcceptedApprovals(task, { jira, codeHost });
   if (executed.length) {
     log.push({ type: "approvals_executed", kinds: executed });
-    refreshPrs(task, codeHost);
+    await refreshPrs(task, codeHost);
     clearAttempt(task);
   }
 
@@ -482,7 +482,7 @@ export async function stepTask(key, deps) {
     const ingested = ingestOpenArtifacts(task);
     if (ingested) log.push({ type: "ingest", result: ingested });
   } else if (task.phase === "implement") {
-    const ingested = ingestImplementArtifacts(task, codeHost);
+    const ingested = await ingestImplementArtifacts(task, codeHost);
     if (ingested) log.push({ type: "ingest", result: ingested });
   } else if (task.phase === "verify") {
     const ingested = ingestVerifyArtifacts(task);
@@ -545,7 +545,7 @@ export async function stepTask(key, deps) {
       else if (launched) {
         log.push({ type: "session", phase: "implement", id: launched.run.id });
         if (launched.run.status === "finished") {
-          const ingested = ingestImplementArtifacts(task, codeHost);
+          const ingested = await ingestImplementArtifacts(task, codeHost);
           if (ingested) log.push({ type: "ingest", result: ingested });
           if (!ingested) {
             task.blocked = "no_artifact";
@@ -566,10 +566,10 @@ export async function stepTask(key, deps) {
       // Fixture can simulate rebase; live code hosts leave the task blocked.
       if (typeof codeHost.rebase === "function") {
         for (const pr of task.prs.filter((p) => p.behind && !p.merged)) {
-          codeHost.rebase(pr.id);
+          await codeHost.rebase(pr.id);
           log.push({ type: "rebase", prId: pr.id });
         }
-        refreshPrs(task, codeHost);
+        await refreshPrs(task, codeHost);
         task.blocked = "waiting_ci";
         clearAttempt(task);
       } else {
@@ -596,11 +596,11 @@ export async function stepTask(key, deps) {
             if (verdict?.action === "ci_fix") {
               if (typeof codeHost.setCi === "function") {
                 for (const pr of task.prs.filter((p) => p.ci === "red")) {
-                  codeHost.setCi(pr.id, "pending");
+                  await codeHost.setCi(pr.id, "pending");
                 }
               }
               clearArtifact(task.key, "verdict.json");
-              refreshPrs(task, codeHost);
+              await refreshPrs(task, codeHost);
               task.blocked = "waiting_ci";
               clearAttempt(task);
             }
@@ -716,8 +716,8 @@ async function stepTaskLight(key, deps) {
   const task = loadTask(key);
   if (!task) return { key, skipped: true, reason: "missing" };
   const log = [];
-  refreshPrs(task, codeHost);
-  const executed = applyAcceptedApprovals(task, { jira, codeHost });
+  await refreshPrs(task, codeHost);
+  const executed = await applyAcceptedApprovals(task, { jira, codeHost });
   if (executed.length) log.push({ type: "approvals_executed", kinds: executed });
   maybeAdvanceAfterReady(task);
   maybeComplete(task);

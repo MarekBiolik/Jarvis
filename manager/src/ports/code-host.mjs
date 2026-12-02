@@ -1,5 +1,6 @@
 import { createFixtureCodeHost } from "./code-host/fixture.mjs";
 import { createCodeHostRouter, normalizeHosts } from "./code-host/router.mjs";
+import { createGitHubCodeHostFactory } from "./code-host/github.mjs";
 
 /**
  * Build the code host port used by the phase machine.
@@ -9,14 +10,22 @@ export function createCodeHostPort({
   reposConfig,
   fixtureOptions,
   adapters = {},
+  env = process.env,
+  fetchImpl,
+  githubApiBase,
 } = {}) {
   const hosts = normalizeHosts(reposConfig?.defaults?.codeHosts);
   if (hosts.length === 0) {
     return createFixtureCodeHost(fixtureOptions);
   }
-  return createCodeHostRouter({ reposConfig, adapters });
+  const resolved = {
+    github: createGitHubCodeHostFactory({ env, fetchImpl, apiBase: githubApiBase }),
+    ...adapters,
+  };
+  return createCodeHostRouter({ reposConfig, adapters: resolved });
 }
 
 export { createFixtureCodeHost } from "./code-host/fixture.mjs";
 export { createCodeHostRouter } from "./code-host/router.mjs";
 export { prBelongsToTask } from "./code-host/match.mjs";
+export { createGitHubCodeHost, createGitHubCodeHostFactory } from "./code-host/github.mjs";
