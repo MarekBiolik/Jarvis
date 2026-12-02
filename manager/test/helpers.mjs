@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createJiraPort } from "../src/ports/jira.mjs";
+import { createFixtureIssueTracker } from "../src/ports/issue-tracker.mjs";
 import { createFixtureCodeHost } from "../src/ports/code-host.mjs";
 import { createFakeSessionPort } from "../src/ports/session.mjs";
 import { configurePaths, resetPaths } from "../src/paths.mjs";
@@ -81,10 +81,13 @@ export function createTestDeps(root, { sessionHandler } = {}) {
   const codeHost = createFixtureCodeHost({
     fixturePath: path.join(root, "fixtures", "bitbucket.json"),
   });
+  const issueTracker = createFixtureIssueTracker({
+    fixturePath: path.join(root, "fixtures", "jira.json"),
+  });
   return {
-    jira: createJiraPort({
-      fixturePath: path.join(root, "fixtures", "jira.json"),
-    }),
+    issueTracker,
+    /** @deprecated use issueTracker */
+    jira: issueTracker,
     codeHost,
     /** @deprecated use codeHost */
     bitbucket: codeHost,

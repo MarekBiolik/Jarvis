@@ -1,10 +1,11 @@
 import { listJsonFiles, readJson, writeJson, ensureDir } from "./fsutil.mjs";
 import { getPaths, statePath, taskDir } from "./paths.mjs";
 
-export function emptyTask(key, { title = "", issueVersion = "1" } = {}) {
+export function emptyTask(key, { title = "", issueVersion = "1", tracker = "fixture" } = {}) {
   return {
     key,
     title,
+    tracker,
     phase: "open",
     blocked: null,
     plan: null,
@@ -49,6 +50,7 @@ export function upsertAssigned(issue) {
   if (existing) {
     existing.title = issue.title ?? existing.title;
     existing.lastSeenIssueVersion = issue.version ?? existing.lastSeenIssueVersion;
+    if (issue.tracker) existing.tracker = issue.tracker;
     if (
       existing.plan &&
       issue.version &&
@@ -63,6 +65,7 @@ export function upsertAssigned(issue) {
     emptyTask(issue.key, {
       title: issue.title ?? issue.key,
       issueVersion: issue.version ?? "1",
+      tracker: issue.tracker ?? "fixture",
     }),
   );
 }

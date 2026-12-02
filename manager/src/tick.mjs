@@ -3,7 +3,8 @@ import { reconcileAssigned } from "./intake.mjs";
 import { stepAll } from "./machine.mjs";
 
 export async function runTick(deps = createDeps()) {
-  const intakeResults = reconcileAssigned(deps.jira);
+  const tracker = deps.issueTracker ?? deps.jira;
+  const intakeResults = await reconcileAssigned(tracker);
   const stepResults = await stepAll(deps);
   return { intakeResults, stepResults };
 }

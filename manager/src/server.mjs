@@ -130,7 +130,9 @@ export function createServer(deps = createDeps()) {
 
       if (req.method === "POST" && url.pathname === "/api/intake") {
         const body = await readBody(req);
-        const result = intakeEvent(body, { jira: deps.jira });
+        const result = intakeEvent(body, {
+          issueTracker: deps.issueTracker ?? deps.jira,
+        });
         if (body?.step) {
           const stepped = await stepTask(body.key, deps);
           send(res, 200, { ...result, stepped });
@@ -237,14 +239,15 @@ export function createServer(deps = createDeps()) {
       if (req.method === "POST" && mockIssueComment) {
         const key = decodeURIComponent(mockIssueComment[1]);
         const body = (await readBody(req)) ?? {};
-        const entry = deps.jira.addHumanComment(key, body.body ?? body.text ?? "");
+        const tracker = deps.issueTracker ?? deps.jira;
+        const entry = tracker.addHumanComment(key, body.body ?? body.text ?? "");
         intakeEvent(
           {
             type: "comment",
             key,
             comment: { body: entry.body, author: entry.author },
           },
-          { jira: deps.jira },
+          { issueTracker: tracker },
         );
         send(res, 200, { ok: true, comment: entry });
         return;
