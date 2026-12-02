@@ -1,0 +1,19 @@
+{
+  "prs": {
+    "1": {
+      "id": "1",
+      "key": "PROJ-1",
+      "repoId": "app",
+      "branch": "jarvis/PROJ-1/api",
+      "title": "PROJ-1: Add workout history export",
+      "draft": false,
+      "ci": "green",
+      "behind": false,
+      "comments": [],
+      "approved": false,
+      "merged": false,
+      "reviewers": [],
+      "createdAt": "2026-12-02T18:36:58.387Z"
+    }
+  }
+}

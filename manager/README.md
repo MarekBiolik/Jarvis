@@ -1,0 +1,30 @@
+# Jarvis Task Manager (backend)
+
+Local phase machine for Jira-assigned work. No model in the tick loop — sessions start only when there is real work.
+
+## Phases
+
+1. **open** — analyze → `plan.json` or clarify (+ approved Jira comment)
+2. **implement** — code/tests on `jarvis/<KEY>/<subtask>` → draft PRs (no reviewers)
+3. **verify** — self-review / CI; ready-for-review needs approval
+4. **maintain** — rebase & CI fixes freely; comment replies & merge need approval
+
+External writes (Jira comments, PR replies, mark ready, merge) go through `pendingApprovals`.
+
+Verify/Maintain wait for terminal CI before addressing review comments. Red CI / rebase runs immediately the other way.
+
+## Run
+
+```powershell
+cd manager
+npm test
+npm run mock:assign -- PROJ-1
+npm run tick
+npm run serve   # http://127.0.0.1:5211  pipeline; /orbit/ is the skill map
+```
+
+Useful endpoints: `GET /api/pipeline` (chat UI), `GET /api/board`, `POST /api/intake`, `POST /api/tick`, `POST /api/approvals/:key/:id/accept`, `POST /api/tasks/:key/message`.
+
+Mock helpers (fixtures only): `POST /api/mock/prs/:id/ci`, `.../comment`, `.../behind`, `.../approved`, `POST /api/mock/issues/:key/comment`.
+
+Jira and Bitbucket stay fixture mocks under `fixtures/`. Branches are ledger records only — no local checkout. Set `CURSOR_API_KEY` to launch real local Cursor SDK sessions; without it, tick records a deferred launch and spends no tokens. `npm run serve` ticks on an interval from `repos.json` (`defaults.tickMinutes`).

@@ -1,0 +1,303 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { createDeps } from "./deps.mjs";
+import { PACKAGE_ROOT } from "./paths.mjs";
+import { intakeEvent } from "./intake.mjs";
+import { boardPayload } from "./board.mjs";
+import { pipelinePayload } from "./pipeline.mjs";
+import { listTasks, loadTask } from "./ledger.mjs";
+import {
+  acceptApproval,
+  rejectApproval,
+  listPendingApprovals,
+} from "./approvals.mjs";
+import { stepTask, stepAll } from "./machine.mjs";
+import { runTick } from "./tick.mjs";
+import { postTaskMessage } from "./messages.mjs";
+import { loadReposConfig } from "./git/branches.mjs";
+
+const PORT = Number(process.env.JARVIS_MANAGER_PORT ?? 5211);
+const UI_ROOT = path.join(PACKAGE_ROOT, "ui");
+const ORBIT_ROOT = path.resolve(PACKAGE_ROOT, "..", "board");
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".map": "application/json",
+};
+
+function serveFile(res, root, rel) {
+  const cleaned = String(rel || "index.html").replace(/^[/\\]+/, "");
+  if (!cleaned || cleaned.split(/[/\\]/).includes("..")) {
+    send(res, 404, { error: "not_found" });
+    return;
+  }
+  const rootResolved = path.resolve(root);
+  const file = path.resolve(rootResolved, cleaned);
+  if (file !== rootResolved && !file.startsWith(rootResolved + path.sep)) {
+    send(res, 404, { error: "not_found" });
+    return;
+  }
+  let target = file;
+  if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+    target = path.join(target, "index.html");
+  }
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+    send(res, 404, { error: "not_found" });
+    return;
+  }
+  const ext = path.extname(target).toLowerCase();
+  res.writeHead(200, {
+    "content-type": MIME[ext] ?? "application/octet-stream",
+    "cache-control": "no-store",
+  });
+  fs.createReadStream(target).pipe(res);
+}
+
+function send(res, status, body) {
+  const json = JSON.stringify(body, null, 2);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "access-control-allow-origin": "*",
+  });
+  res.end(json);
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  if (!chunks.length) return null;
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+export function createServer(deps = createDeps()) {
+  return http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
+
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET,POST,OPTIONS",
+          "access-control-allow-headers": "content-type",
+        });
+        res.end();
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/board") {
+        send(res, 200, boardPayload());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/pipeline") {
+        send(res, 200, pipelinePayload());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/tasks") {
+        send(res, 200, { tasks: listTasks() });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname.startsWith("/api/tasks/")) {
+        const rest = decodeURIComponent(url.pathname.slice("/api/tasks/".length));
+        if (rest.includes("/")) {
+          send(res, 404, { error: "not_found" });
+          return;
+        }
+        const task = loadTask(rest);
+        if (!task) {
+          send(res, 404, { error: "not_found" });
+          return;
+        }
+        send(res, 200, task);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/approvals") {
+        send(res, 200, { approvals: listPendingApprovals(listTasks()) });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/intake") {
+        const body = await readBody(req);
+        const result = intakeEvent(body, { jira: deps.jira });
+        if (body?.step) {
+          const stepped = await stepTask(body.key, deps);
+          send(res, 200, { ...result, stepped });
+          return;
+        }
+        send(res, 200, result);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/tick") {
+        send(res, 200, await runTick(deps));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/step") {
+        const body = (await readBody(req)) ?? {};
+        if (body.key) {
+          send(res, 200, await stepTask(body.key, deps));
+          return;
+        }
+        send(res, 200, await stepAll(deps));
+        return;
+      }
+
+      const messageMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/message$/);
+      if (req.method === "POST" && messageMatch) {
+        const key = decodeURIComponent(messageMatch[1]);
+        const body = (await readBody(req)) ?? {};
+        send(res, 200, await postTaskMessage(key, body.text ?? body.message, deps));
+        return;
+      }
+
+      const acceptMatch = url.pathname.match(
+        /^\/api\/approvals\/([^/]+)\/([^/]+)\/accept$/,
+      );
+      if (req.method === "POST" && acceptMatch) {
+        const [, key, approvalId] = acceptMatch;
+        send(
+          res,
+          200,
+          await acceptApproval(decodeURIComponent(key), decodeURIComponent(approvalId), deps),
+        );
+        return;
+      }
+
+      const rejectMatch = url.pathname.match(
+        /^\/api\/approvals\/([^/]+)\/([^/]+)\/reject$/,
+      );
+      if (req.method === "POST" && rejectMatch) {
+        const [, key, approvalId] = rejectMatch;
+        send(
+          res,
+          200,
+          rejectApproval(decodeURIComponent(key), decodeURIComponent(approvalId)),
+        );
+        return;
+      }
+
+      // --- mock controls (fixture helpers; not a live Bitbucket/Jira client) ---
+      const mockPrCi = url.pathname.match(/^\/api\/mock\/prs\/([^/]+)\/ci$/);
+      if (req.method === "POST" && mockPrCi) {
+        const body = (await readBody(req)) ?? {};
+        const pr = deps.bitbucket.setCi(decodeURIComponent(mockPrCi[1]), body.ci);
+        send(res, 200, { ok: true, pr });
+        return;
+      }
+
+      const mockPrComment = url.pathname.match(/^\/api\/mock\/prs\/([^/]+)\/comment$/);
+      if (req.method === "POST" && mockPrComment) {
+        const body = (await readBody(req)) ?? {};
+        const entry = deps.bitbucket.addComment(
+          decodeURIComponent(mockPrComment[1]),
+          body.body ?? body.text ?? "",
+          { author: body.author ?? "reviewer" },
+        );
+        send(res, 200, { ok: true, comment: entry });
+        return;
+      }
+
+      const mockPrBehind = url.pathname.match(/^\/api\/mock\/prs\/([^/]+)\/behind$/);
+      if (req.method === "POST" && mockPrBehind) {
+        const body = (await readBody(req)) ?? {};
+        const pr = deps.bitbucket.setBehind(
+          decodeURIComponent(mockPrBehind[1]),
+          body.behind !== false,
+        );
+        send(res, 200, { ok: true, pr });
+        return;
+      }
+
+      const mockPrApproved = url.pathname.match(/^\/api\/mock\/prs\/([^/]+)\/approved$/);
+      if (req.method === "POST" && mockPrApproved) {
+        const body = (await readBody(req)) ?? {};
+        const pr = deps.bitbucket.setApproved(
+          decodeURIComponent(mockPrApproved[1]),
+          body.approved !== false,
+        );
+        send(res, 200, { ok: true, pr });
+        return;
+      }
+
+      const mockIssueComment = url.pathname.match(/^\/api\/mock\/issues\/([^/]+)\/comment$/);
+      if (req.method === "POST" && mockIssueComment) {
+        const key = decodeURIComponent(mockIssueComment[1]);
+        const body = (await readBody(req)) ?? {};
+        const entry = deps.jira.addHumanComment(key, body.body ?? body.text ?? "");
+        intakeEvent(
+          {
+            type: "comment",
+            key,
+            comment: { body: entry.body, author: entry.author },
+          },
+          { jira: deps.jira },
+        );
+        send(res, 200, { ok: true, comment: entry });
+        return;
+      }
+
+      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/app.css" || url.pathname === "/app.js")) {
+        const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+        serveFile(res, UI_ROOT, rel);
+        return;
+      }
+
+      if (req.method === "GET" && (url.pathname === "/orbit" || url.pathname.startsWith("/orbit/"))) {
+        if (url.pathname === "/orbit") {
+          res.writeHead(302, { location: "/orbit/" });
+          res.end();
+          return;
+        }
+        const rel = decodeURIComponent(url.pathname.slice("/orbit/".length)) || "index.html";
+        serveFile(res, ORBIT_ROOT, rel);
+        return;
+      }
+
+      send(res, 404, { error: "not_found" });
+    } catch (err) {
+      send(res, 500, { error: String(err?.message ?? err) });
+    }
+  });
+}
+
+/**
+ * Start periodic tick. Only call from the main serve process — tests use createServer alone.
+ */
+export function startTickLoop(deps = createDeps(), { minutes } = {}) {
+  const reposConfig = deps.reposConfig ?? loadReposConfig();
+  const mins = minutes ?? reposConfig.defaults?.tickMinutes ?? 5;
+  const ms = Math.max(1, mins) * 60 * 1000;
+  const handle = setInterval(() => {
+    runTick(deps).catch((err) => {
+      console.error("tick failed", err);
+    });
+  }, ms);
+  handle.unref?.();
+  return handle;
+}
+
+const isMain =
+  process.argv[1] &&
+  (process.argv[1].endsWith("server.mjs") || process.argv[1].endsWith("server.js"));
+
+if (isMain) {
+  const deps = createDeps();
+  const server = createServer(deps);
+  startTickLoop(deps);
+  server.listen(PORT, "127.0.0.1", () => {
+    console.log(`Jarvis manager listening on http://127.0.0.1:${PORT}`);
+  });
+}
