@@ -17,7 +17,7 @@ function parsePrId(prId) {
 
 /**
  * Fan-out code host: each repo picks an adapter by `repo.host`.
- * Adapter factories are injected so GitHub/Bitbucket land in later tasks.
+ * Methods are async so live HTTP adapters can be awaited; fixture stays sync under await.
  */
 export function createCodeHostRouter({
   reposConfig,
@@ -81,38 +81,37 @@ export function createCodeHostRouter({
 
   return {
     kind: "router",
-    openDraft({ key, repoId, branch, title }) {
+    async openDraft({ key, repoId, branch, title }) {
       const repo = repos.find((r) => r.id === repoId);
       if (!repo) throw new Error(`Unknown repoId: ${repoId}`);
       const adapter = adapterForRepo(repo);
-      const pr = adapter.openDraft({ key, repoId, branch, title });
+      const pr = await adapter.openDraft({ key, repoId, branch, title });
       return withPrefixedId(repo.host, repoId, pr);
     },
 
-    markReady(prId) {
+    async markReady(prId) {
       const { adapter, nativeId, host, repoId } = adapterForPrId(prId);
-      return withPrefixedId(host, repoId, adapter.markReady(nativeId));
+      return withPrefixedId(host, repoId, await adapter.markReady(nativeId));
     },
 
-    reply(prId, body, opts) {
+    async reply(prId, body, opts) {
       const { adapter, nativeId } = adapterForPrId(prId);
       return adapter.reply(nativeId, body, opts);
     },
 
-    status(prId) {
+    async status(prId) {
       const { adapter, nativeId, host, repoId } = adapterForPrId(prId);
-      return withPrefixedId(host, repoId, adapter.status(nativeId));
+      return withPrefixedId(host, repoId, await adapter.status(nativeId));
     },
 
-    listForKey(key, opts = {}) {
+    async listForKey(key, opts = {}) {
       const out = [];
       for (const repo of repos) {
         if (!repo.host || !enabled.has(repo.host)) continue;
         const adapter = adapterForRepo(repo);
-        const listed =
-          typeof adapter.listOpen === "function"
-            ? adapter.listOpen(repo)
-            : adapter.listForKey?.(key, opts) ?? [];
+        const listed = await (typeof adapter.listOpen === "function"
+          ? adapter.listOpen(repo)
+          : adapter.listForKey?.(key, opts) ?? []);
         for (const pr of listed) {
           const normalized = withPrefixedId(repo.host, repo.id, pr);
           if (prBelongsToTask(normalized, key, { branchPrefix: prefix })) {
@@ -126,9 +125,9 @@ export function createCodeHostRouter({
       return out;
     },
 
-    merge(prId) {
+    async merge(prId) {
       const { adapter, nativeId, host, repoId } = adapterForPrId(prId);
-      return withPrefixedId(host, repoId, adapter.merge(nativeId));
+      return withPrefixedId(host, repoId, await adapter.merge(nativeId));
     },
   };
 }
