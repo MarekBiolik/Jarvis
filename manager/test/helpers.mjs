@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createJiraPort } from "../src/ports/jira.mjs";
-import { createBitbucketPort } from "../src/ports/bitbucket.mjs";
+import { createFixtureCodeHost } from "../src/ports/code-host.mjs";
 import { createFakeSessionPort } from "../src/ports/session.mjs";
 import { configurePaths, resetPaths } from "../src/paths.mjs";
 import { readJson } from "../src/fsutil.mjs";
@@ -78,13 +78,16 @@ export function cleanupRoot(root) {
 
 export function createTestDeps(root, { sessionHandler } = {}) {
   installRoot(root);
+  const codeHost = createFixtureCodeHost({
+    fixturePath: path.join(root, "fixtures", "bitbucket.json"),
+  });
   return {
     jira: createJiraPort({
       fixturePath: path.join(root, "fixtures", "jira.json"),
     }),
-    bitbucket: createBitbucketPort({
-      fixturePath: path.join(root, "fixtures", "bitbucket.json"),
-    }),
+    codeHost,
+    /** @deprecated use codeHost */
+    bitbucket: codeHost,
     session: createFakeSessionPort({ handler: sessionHandler }),
     reposConfig: readJson(path.join(root, "repos.json")),
     root,
