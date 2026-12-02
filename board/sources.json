@@ -1,0 +1,46 @@
+{
+  "core": {
+    "id": "core",
+    "label": "Jarvis",
+    "file": "E:/Work/Jarvis/README.md"
+  },
+  "skills": [
+    {
+      "id": "ultron",
+      "label": "UltronSkills",
+      "path": "E:/Work/UltronSkills/skills",
+      "color": "#ffb347"
+    }
+  ],
+  "projects": [
+    {
+      "id": "jarvis",
+      "label": "Jarvis",
+      "path": "E:/Work/Jarvis",
+      "color": "#fff1e0"
+    },
+    {
+      "id": "gymmanager",
+      "label": "GymManager",
+      "path": "E:/Work/GymManager",
+      "color": "#ff6a2b"
+    },
+    {
+      "id": "budget",
+      "label": "Budget",
+      "path": "E:/Work/BudgetManager",
+      "color": "#2ee6b8"
+    },
+    {
+      "id": "testownik",
+      "label": "Testownik",
+      "path": "E:/Work/Testownik",
+      "color": "#c084fc"
+    }
+  ],
+  "maxBodyChars": 40000,
+  "usage": {
+    "out": "usage.json",
+    "transcriptsRoot": "C:/Users/Marek/.cursor/projects"
+  }
+}
