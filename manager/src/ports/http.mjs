@@ -24,10 +24,14 @@ export async function httpJson(
     }
   }
   if (!res.ok) {
-    const msg =
-      (data && typeof data === "object" && (data.message || data.error)) ||
-      text ||
-      res.statusText;
+    let msg = text || res.statusText;
+    if (data && typeof data === "object") {
+      if (typeof data.message === "string") msg = data.message;
+      else if (typeof data.error === "string") msg = data.error;
+      else if (data.error && typeof data.error.message === "string") {
+        msg = data.error.message;
+      }
+    }
     const err = new Error(`HTTP ${res.status}: ${msg}`);
     err.status = res.status;
     err.data = data;
