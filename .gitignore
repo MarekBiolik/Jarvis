@@ -5,3 +5,12 @@ dist/
 .env
 .env.local
 .vite/
+board/data.js
+board/usage.json
+_vendor/
+server/
+web/
+manager/state/
+manager/scratch/
+manager/tasks/
+manager/node_modules/
