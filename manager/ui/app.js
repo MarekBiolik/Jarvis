@@ -1,13 +1,13 @@
 const PHASES = [
-  { id: "open", title: "OPEN", hint: "analiza i plan" },
-  { id: "implement", title: "IMPLEMENT", hint: "kod · draft PR" },
+  { id: "open", title: "OPEN", hint: "analysis · plan" },
+  { id: "implement", title: "IMPLEMENT", hint: "code · draft PR" },
   { id: "verify", title: "VERIFY", hint: "self-review · CI" },
-  { id: "maintain", title: "MAINTAIN", hint: "uwagi · merge" },
+  { id: "maintain", title: "MAINTAIN", hint: "comments · merge" },
 ];
 
 const KIND = {
-  jira_comment: "Komentarz w Jirze",
-  pr_reply: "Odpowiedź na PR",
+  jira_comment: "Tracker comment",
+  pr_reply: "PR reply",
   mark_ready: "Ready for review",
   merge: "Merge",
 };
@@ -88,7 +88,7 @@ function attentionList(list) {
           </button>`,
             )
             .join("")
-        : `<p class="sub">pusto</p>`;
+        : `<p class="sub">empty</p>`;
       return `<h3>${bucket.title}</h3>${buttons}`;
     })
     .join("");
@@ -97,7 +97,7 @@ function attentionList(list) {
 function threadHtml(task) {
   const lines = task?.transcript ?? [];
   if (!lines.length) {
-    return `<p class="chat-empty">Napisz do sesji albo poczekaj na artefakt z ticka.</p>`;
+    return `<p class="chat-empty">Message the session or wait for a tick artifact.</p>`;
   }
   return lines
     .map((msg) => {
@@ -120,7 +120,7 @@ function simulationBlock(task) {
           <button type="button" data-mock-ci="${escapeHtml(pr.id)}" data-ci="green">CI green</button>
           <button type="button" data-mock-ci="${escapeHtml(pr.id)}" data-ci="red">CI red</button>
           <button type="button" data-mock-ci="${escapeHtml(pr.id)}" data-ci="pending">CI pending</button>
-          <button type="button" data-mock-comment="${escapeHtml(pr.id)}">Komentarz</button>
+          <button type="button" data-mock-comment="${escapeHtml(pr.id)}">Comment</button>
           <button type="button" data-mock-behind="${escapeHtml(pr.id)}">Behind</button>
           <button type="button" data-mock-approved="${escapeHtml(pr.id)}">Approved</button>
         </div>
@@ -129,11 +129,11 @@ function simulationBlock(task) {
     .join("");
   return `
     <div class="sim">
-      <p class="kicker">Symulacja</p>
-      ${prButtons || `<p class="sub">Brak PR — po implementacji pojawią się tu przyciski CI.</p>`}
+      <p class="kicker">Simulation</p>
+      ${prButtons || `<p class="sub">No PRs yet — CI controls appear after implement.</p>`}
       <div class="actions">
-        <button type="button" data-mock-jira="${escapeHtml(task.key)}">Odpowiedź w Jirze</button>
-        <button type="button" data-tick>Tick teraz</button>
+        <button type="button" data-mock-jira="${escapeHtml(task.key)}">Tracker reply</button>
+        <button type="button" data-tick>Tick now</button>
       </div>
     </div>`;
 }
@@ -150,8 +150,8 @@ function renderChat(list) {
       <p class="kicker">${escapeHtml(KIND[item.kind] ?? item.kind)}</p>
       <p>${escapeHtml(item.draft)}</p>
       <div class="actions">
-        <button class="primary" type="button" data-accept="${escapeHtml(current.key)}" data-id="${escapeHtml(item.id)}">Akceptuj</button>
-        <button type="button" data-reject="${escapeHtml(current.key)}" data-id="${escapeHtml(item.id)}">Odrzuć</button>
+        <button class="primary" type="button" data-accept="${escapeHtml(current.key)}" data-id="${escapeHtml(item.id)}">Accept</button>
+        <button type="button" data-reject="${escapeHtml(current.key)}" data-id="${escapeHtml(item.id)}">Reject</button>
       </div>`,
     )
     .join("");
@@ -160,7 +160,7 @@ function renderChat(list) {
     ? `<p class="mono">Deferred: ${escapeHtml(current.lastDeferred.reason ?? "")}</p>`
     : "";
   const agentLine = current?.session?.agentId || current?.session?.id
-    ? `<p class="mono">Sesja ${escapeHtml(current.session.agentId ?? current.session.id)} · ${escapeHtml(current.session.status ?? "")}</p>`
+    ? `<p class="mono">Session ${escapeHtml(current.session.agentId ?? current.session.id)} · ${escapeHtml(current.session.status ?? "")}</p>`
     : "";
 
   document.getElementById("view-chat").innerHTML = `
@@ -170,7 +170,7 @@ function renderChat(list) {
         <header class="chat-head">
           <p class="kicker" style="color:${tone}">${state}${state === "waiting" ? " · ?" : ""} · ${current ? escapeHtml(current.phase) : "—"}</p>
           <h2>${current ? escapeHtml(current.key) : "—"}</h2>
-          <p>${current ? escapeHtml(current.title) : "Brak aktywnych tasków w ledgerze"}</p>
+          <p>${current ? escapeHtml(current.title) : "No active tasks in the ledger"}</p>
           ${agentLine}
           ${deferred}
         </header>
@@ -178,8 +178,8 @@ function renderChat(list) {
         ${decision ? `<div class="chat-decide">${decision}</div>` : ""}
         ${simulationBlock(current)}
         <form class="chat-form" data-chat="${current ? escapeHtml(current.key) : ""}">
-          <input name="text" placeholder="Napisz do sesji…" autocomplete="off" ${current ? "" : "disabled"}>
-          <button type="submit" ${current ? "" : "disabled"}>Wyślij</button>
+          <input name="text" placeholder="Message the session…" autocomplete="off" ${current ? "" : "disabled"}>
+          <button type="submit" ${current ? "" : "disabled"}>Send</button>
         </form>
       </section>
     </div>`;
@@ -220,11 +220,11 @@ async function refresh() {
       approvals: data.approvals ?? [],
     };
     const count = tasks().length;
-    status.textContent = `Ledger · ${count} aktywnych · ${data.generatedAt ?? ""}`;
+    status.textContent = `Ledger · ${count} active · ${data.generatedAt ?? ""}`;
     document.getElementById("live-badge").textContent = "Ledger";
     render();
   } catch (err) {
-    status.textContent = `Błąd pipeline: ${err.message}`;
+    status.textContent = `Pipeline error: ${err.message}`;
   }
 }
 
@@ -233,7 +233,7 @@ async function decide(key, id, accept) {
     ? `/api/approvals/${encodeURIComponent(key)}/${encodeURIComponent(id)}/accept`
     : `/api/approvals/${encodeURIComponent(key)}/${encodeURIComponent(id)}/reject`;
   await api(path, { method: "POST", body: {} });
-  status.textContent = accept ? "Zaakceptowano" : "Odrzucono";
+  status.textContent = accept ? "Accepted" : "Rejected";
   await refresh();
 }
 
@@ -278,7 +278,7 @@ document.body.addEventListener("click", async (event) => {
   }
   const mockComment = event.target.closest("[data-mock-comment]");
   if (mockComment) {
-    const body = window.prompt("Komentarz recenzenta", "Please rename this");
+    const body = window.prompt("Reviewer comment", "Please rename this");
     if (!body) return;
     await api(`/api/mock/prs/${encodeURIComponent(mockComment.dataset.mockComment)}/comment`, {
       method: "POST",
@@ -310,7 +310,7 @@ document.body.addEventListener("click", async (event) => {
   }
   const mockJira = event.target.closest("[data-mock-jira]");
   if (mockJira) {
-    const body = window.prompt("Odpowiedź w Jirze", "Użyj ISO-8601 dla dat.");
+    const body = window.prompt("Tracker reply", "Use ISO-8601 for dates.");
     if (!body) return;
     await api(`/api/mock/issues/${encodeURIComponent(mockJira.dataset.mockJira)}/comment`, {
       method: "POST",
@@ -333,6 +333,6 @@ document.body.addEventListener("click", async (event) => {
   }
 });
 
-status.textContent = "Ładowanie legera…";
+status.textContent = "Loading ledger…";
 refresh();
 setInterval(refresh, 8000);
