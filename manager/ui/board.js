@@ -4,7 +4,8 @@ const PHASES = [
   { id: "open", title: "OPEN", hint: "analysis · plan", tint: "#59CEF8" },
   { id: "implement", title: "IMPLEMENT", hint: "code · draft PR", tint: "#3b82f6" },
   { id: "verify", title: "VERIFY", hint: "self-review · CI", tint: "#14b8a6" },
-  { id: "maintain", title: "MAINTAIN", hint: "comments · merge", tint: "#f59e0b" },
+  { id: "maintain", title: "MAINTAIN", hint: "comments · approvals", tint: "#f59e0b" },
+  { id: "merged", title: "MERGED", hint: "shipped", tint: "#34d048" },
 ];
 
 const COLUMN_TINT = Object.fromEntries(PHASES.map((c) => [c.id, c.tint]));
@@ -16,7 +17,8 @@ let boardVisible = false;
 let rafId = 0;
 let selectedKey = null;
 
-function hudToRobotState(hud) {
+function hudToRobotState(hud, phase) {
+  if (phase === "merged") return "idle";
   if (hud === "waiting") return "waiting";
   if (hud === "working") return "working";
   if (hud === "error") return "error";
@@ -40,7 +42,7 @@ function taskToAgent(task, hud) {
     kind: providerKind(
       task.session?.provider ?? task.runs?.[task.runs.length - 1]?.provider,
     ),
-    state: hudToRobotState(hud),
+    state: hudToRobotState(hud, task.phase),
     detail: String(task.title ?? "").slice(0, 40),
     since: Number.isFinite(sinceMs) ? sinceMs / 1000 : Date.now() / 1000,
     column: task.phase,

@@ -82,7 +82,8 @@ describe("board API", () => {
       });
 
     const home = await read("/");
-    const orbit = await read("/orbit/");
+    const orbitShell = await read("/orbit/");
+    const orbitMap = await read("/orbit/?embed=1");
     const hop = await read("/orbit");
     server.close();
 
@@ -90,9 +91,12 @@ describe("board API", () => {
     assert.match(home.body, /Board/);
     assert.match(home.body, />Chat</);
     assert.match(home.body, /id="view-chat"/);
+    assert.match(home.body, /led-board/);
     assert.match(home.body, /Orbit/);
-    assert.equal(orbit.status, 200);
-    assert.match(orbit.body, /id="graph"/);
+    assert.equal(orbitShell.status, 200);
+    assert.match(orbitShell.body, /id="orbit-frame"/);
+    assert.equal(orbitMap.status, 200);
+    assert.match(orbitMap.body, /id="graph"/);
     assert.equal(hop.status, 302);
     assert.equal(hop.headers.location, "/orbit/");
   });

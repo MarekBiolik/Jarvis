@@ -24,8 +24,15 @@ export function emptyTask(key, { title = "", issueVersion = "1", tracker = "fixt
   };
 }
 
+/** Legacy phase name from before the merged terminal column. */
+function normalizeTask(task) {
+  if (!task) return null;
+  if (task.phase === "done") task.phase = "merged";
+  return task;
+}
+
 export function loadTask(key) {
-  return readJson(statePath(key), null);
+  return normalizeTask(readJson(statePath(key), null));
 }
 
 export function saveTask(task) {
@@ -40,7 +47,7 @@ export function saveTask(task) {
 export function listTasks() {
   const { STATE_DIR } = getPaths();
   return listJsonFiles(STATE_DIR)
-    .map((file) => readJson(file))
+    .map((file) => normalizeTask(readJson(file)))
     .filter(Boolean)
     .sort((a, b) => a.key.localeCompare(b.key));
 }

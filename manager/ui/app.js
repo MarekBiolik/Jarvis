@@ -4,7 +4,8 @@ const PHASES = [
   { id: "open", title: "OPEN", hint: "analysis · plan" },
   { id: "implement", title: "IMPLEMENT", hint: "code · draft PR" },
   { id: "verify", title: "VERIFY", hint: "self-review · CI" },
-  { id: "maintain", title: "MAINTAIN", hint: "comments · merge" },
+  { id: "maintain", title: "MAINTAIN", hint: "comments · approvals" },
+  { id: "merged", title: "MERGED", hint: "shipped" },
 ];
 
 const KIND = {
@@ -71,12 +72,14 @@ function fifo(a, b) {
 
 function attentionList(list) {
   const buckets = [
-    { title: "Waiting", pick: (task) => hudState(task) === "waiting" },
-    { title: "Working", pick: (task) => hudState(task) === "working" },
+    { title: "Waiting", pick: (task) => task.phase !== "merged" && hudState(task) === "waiting" },
+    { title: "Working", pick: (task) => task.phase !== "merged" && hudState(task) === "working" },
     {
       title: "Hold",
-      pick: (task) => hudState(task) === "hold" || hudState(task) === "error",
+      pick: (task) =>
+        task.phase !== "merged" && (hudState(task) === "hold" || hudState(task) === "error"),
     },
+    { title: "Merged", pick: (task) => task.phase === "merged" },
   ];
   return buckets
     .map((bucket) => {
@@ -92,7 +95,7 @@ function attentionList(list) {
               (task) => `
           <button type="button" class="${task.key === selected ? "on" : ""}" data-key="${escapeHtml(task.key)}">
             ${escapeHtml(task.key)} ${escapeHtml(task.title)}
-            <span>${escapeHtml(hudState(task))}${task.phase ? ` · ${task.phase}` : ""}</span>
+            <span>${escapeHtml(task.phase === "merged" ? "merged" : hudState(task))}${task.phase && task.phase !== "merged" ? ` · ${task.phase}` : ""}</span>
           </button>`,
             )
             .join("")
