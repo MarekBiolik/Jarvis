@@ -781,7 +781,7 @@ function startSecondBrain(isDemo) {
   });
 
   const STAGES = [
-    ['01', 'SOURCE', 'sources.json', 'Each skill root and project is an app with its own color.'],
+    ['01', 'SOURCE', '~/.jarvis/sources.json', 'Each skill root and project is an app with its own color.'],
     ['02', 'SCANNER', 'scripts/scan.mjs', 'Skills and rules hang under the app hub — one wedge per where.'],
     ['03', 'COLOR', 'tint', 'Node and dust color come from the app, not from skill vs rule.'],
     ['04', 'LAYOUT', 'layouts.js · engine.js', 'Orb, rings, hex, circle and timeline layouts, plus a 3D force simulation.'],
@@ -795,7 +795,7 @@ function startSecondBrain(isDemo) {
   // ---------- boot sequence ----------
   const boot = $('#boot'), bootLog = $('#boot-log'), bootFill = $('#boot-fill'), bootNum = $('#boot-num'), bootStage = $('#boot-stage');
   const BOOT = [
-    ['MOUNT', 'sources.json', 'OK'],
+    ['MOUNT', 'orbit settings', 'OK'],
     ['APPS', `${APPS.length} · ${APPS.map((a) => a.label).join(', ')}`, 'OK'],
     ['SKILLS', `${pair(S.skills).total} skills · ${bytes(S.bytes || 0)}`, 'OK'],
     ['RULES', `${pair(S.notes).total} rules`, 'OK'],
