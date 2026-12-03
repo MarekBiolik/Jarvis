@@ -22,20 +22,20 @@ describe("settings", () => {
 
   it("projectsToRepos skips implement:false and expands roots", () => {
     const repos = projectsToRepos([
-      { id: "jarvis", path: "E:/Work/Jarvis", implement: false },
+      { id: "harbor", path: "~/code/harbor", implement: false },
       {
-        id: "gym",
-        label: "Gym",
-        path: "E:/Work/Gym",
+        id: "lumen",
+        label: "Lumen",
+        path: "~/code/lumen",
         implement: true,
-        roots: [{ id: "sim", path: "E:/Work/Sim" }],
+        roots: [{ id: "keel", path: "~/code/keel" }],
       },
     ]);
     assert.deepEqual(
       repos.map((r) => ({ id: r.id, projectId: r.projectId })),
       [
-        { id: "gym", projectId: "gym" },
-        { id: "sim", projectId: "gym" },
+        { id: "lumen", projectId: "lumen" },
+        { id: "keel", projectId: "lumen" },
       ],
     );
   });
@@ -76,7 +76,7 @@ describe("settings", () => {
         defaults: { tickMinutes: 3 },
       },
       settings: {
-        projects: [{ id: "gym", path: "E:/gym", implement: true }],
+        projects: [{ id: "lumen", path: "~/code/lumen", implement: true }],
         integrations: { task: true },
       },
     });
@@ -90,15 +90,15 @@ describe("settings", () => {
       reposFileConfig: { defaults: { branchPrefix: "jarvis" } },
       settings: normalizeSettings({
         projects: [
-          { id: "jarvis", path: "E:/j", implement: false },
-          { id: "app", path: "E:/a", implement: true },
+          { id: "harbor", path: "~/code/harbor", implement: false },
+          { id: "lumen", path: "~/code/lumen", implement: true },
         ],
         integrations: { pr: true },
       }),
     });
     assert.deepEqual(
       cfg.repos.map((r) => r.id),
-      ["app"],
+      ["lumen"],
     );
     assert.deepEqual(cfg.defaults.codeHosts, ["github", "bitbucket"]);
     assert.deepEqual(cfg.defaults.issueTrackers, []);

@@ -37,7 +37,7 @@ describe("GitHub Issues tracker against fake HTTP", () => {
       };
 
       if (path === "/user" && req.method === "GET") {
-        return send(200, { login: "marek" });
+        return send(200, { login: "nola" });
       }
 
       if (path === "/repos/acme/work/issues" && req.method === "GET") {
@@ -48,14 +48,14 @@ describe("GitHub Issues tracker against fake HTTP", () => {
             body: "details",
             state: "open",
             updated_at: "2026-01-01T00:00:00Z",
-            assignee: { login: "marek" },
+            assignee: { login: "nola" },
           },
           {
             number: 4,
             title: "A PR",
             pull_request: { url: "https://example/pr/4" },
             state: "open",
-            assignee: { login: "marek" },
+            assignee: { login: "nola" },
           },
         ]);
       }
@@ -68,7 +68,7 @@ describe("GitHub Issues tracker against fake HTTP", () => {
           body: "details",
           state: "open",
           updated_at: "2026-01-01T00:00:00Z",
-          assignee: { login: "marek" },
+          assignee: { login: "nola" },
         });
       }
 

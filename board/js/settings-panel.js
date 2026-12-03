@@ -62,9 +62,9 @@
   function addForm(formId) {
     return `<form class="orbit-settings-form" id="${formId}">
       <div class="orbit-settings-fields">
-        <label>Path<input type="text" name="path" placeholder="E:/Work/MyApp" required></label>
-        <label>Label<input type="text" name="label" placeholder="MyApp"></label>
-        <label>Id<input type="text" name="id" placeholder="myapp"></label>
+        <label>Path<input type="text" name="path" placeholder="~/code/lumen" required></label>
+        <label>Label<input type="text" name="label" placeholder="Lumen"></label>
+        <label>Id<input type="text" name="id" placeholder="lumen"></label>
         <label>Color<input type="color" name="color" value="#59CEF8"></label>
       </div>
       <div class="orbit-settings-form-actions">

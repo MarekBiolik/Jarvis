@@ -16,9 +16,9 @@ Edit that file to add projects, then rebuild:
 
 ```json
 {
-  "id": "gymmanager",
-  "label": "GymManager",
-  "path": "E:/Work/GymManager",
+  "id": "lumen",
+  "label": "Lumen",
+  "path": "~/code/lumen",
   "color": "#ff6a2b",
   "implement": true,
   "baseBranch": "main"

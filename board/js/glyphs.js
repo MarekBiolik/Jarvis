@@ -66,7 +66,7 @@
 
   // Category hubs (hex badges on the orb's ring) get an icon for what they hold.
   const HUB_RULES = [
-    [/gym/, 'bot'], [/budget/, 'chip'], [/testownik|test/, 'terminal'], [/jarvis/, 'sparkle'],
+    [/test/, 'terminal'], [/jarvis/, 'sparkle'],
     [/user/, 'bolt'], [/cursor/, 'plug'],
     [/model/, 'chip'], [/memor|project/, 'brain'], [/note|rule/, 'pen'], [/refer/, 'book'], [/skill/, 'bolt'], [/hook/, 'hook'], [/mod/, 'box'], [/mcp/, 'plug'], [/agent/, 'bot'],
   ];
