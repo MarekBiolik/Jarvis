@@ -3,10 +3,19 @@ import { appendTranscript } from "./pipeline.mjs";
 import { ensureScratch } from "./git/scratch.mjs";
 import { clearAttempt } from "./machine.mjs";
 
+function latestAgentId(task) {
+  return (
+    task.runs?.slice().reverse().find((r) => r.agentId)?.agentId ??
+    task.openAgentId ??
+    null
+  );
+}
+
 /**
- * Chat message into a task session.
- * With agentId + live resume → Agent.resume.
- * Without key / deferred → store in transcript only.
+ * Chat → session seam (Cezar-style).
+ * - Resumable agent + idle → resume immediately (any phase).
+ * - Otherwise → store follow-up; tick continues the current phase with humanReply in the prompt.
+ * Chat does not interpret phase.
  */
 export async function postTaskMessage(key, text, deps) {
   const task = loadTask(key);
@@ -17,25 +26,25 @@ export async function postTaskMessage(key, text, deps) {
   appendTranscript(key, { role: "you", text: message });
 
   const running = hasRunningRun(task);
-  const agentId =
-    task.runs?.slice().reverse().find((r) => r.agentId)?.agentId ??
-    task.openAgentId;
+  const agentId = latestAgentId(task);
 
-  // Open phase: prefer resume of the analysis agent
-  if (task.phase === "open" && agentId && deps.session?.resume && !running) {
+  if (agentId && deps.session?.resume && !running) {
     const result = await deps.session.resume({
       key,
       agentId,
       message,
       cwd: ensureScratch(key),
+      extra: { phase: task.phase },
     });
-    task.humanReply = null;
     clearAttempt(task);
+    if (task.blocked === "no_artifact") task.blocked = null;
+
     if (result.status === "running" || result.status === "finished") {
+      task.humanReply = null;
       addRun(task, {
         id: `${agentId}-msg-${Date.now()}`,
         agentId,
-        phase: "open",
+        phase: task.phase,
         status: result.status === "finished" ? "finished" : "running",
         provider: result.provider ?? deps.session?.kind ?? null,
         modelId: result.modelId ?? deps.session?.modelId ?? null,
@@ -43,22 +52,26 @@ export async function postTaskMessage(key, text, deps) {
         startedAt: new Date().toISOString(),
         finishedAt: result.status === "finished" ? new Date().toISOString() : undefined,
       });
-    } else if (result.status === "deferred") {
+      saveTask(task);
+      return { ok: true, mode: "resumed", agentId };
+    }
+
+    if (result.status === "deferred") {
       task.lastDeferred = {
-        phase: "open",
+        phase: task.phase,
         reason: result.reason,
         at: new Date().toISOString(),
       };
-      // Keep text for next tick follow-up when key appears
       task.humanReply = message;
+      saveTask(task);
+      return { ok: true, mode: "stored", agentId };
     }
-    saveTask(task);
-    return { ok: true, mode: result.status === "deferred" ? "stored" : "resumed", agentId };
   }
 
-  // Other phases / no agent: store as humanReply and clear attempt so tick can react
+  // No idle session to resume → continue current phase on next tick
   task.humanReply = message;
   clearAttempt(task);
+  if (task.blocked === "no_artifact") task.blocked = null;
   saveTask(task);
-  return { ok: true, mode: "stored", agentId: agentId ?? null };
+  return { ok: true, mode: "continue", agentId: agentId ?? null };
 }

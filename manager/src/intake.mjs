@@ -1,4 +1,5 @@
 import { upsertAssigned, loadTask, saveTask } from "./ledger.mjs";
+import { appendTranscript } from "./pipeline.mjs";
 
 /**
  * Normalize inbound events from webhook or tick into ledger updates.
@@ -65,10 +66,12 @@ export function intakeEvent(event, { issueTracker, jira } = {}) {
       }
 
       if (humanComment && task.phase === "open") {
-        task.humanReply = humanComment.body ?? "";
+        const body = humanComment.body ?? "";
+        task.humanReply = body;
         task.blocked = null;
         // New input — allow another open session / follow-up.
         task.sessionAttempt = null;
+        if (body) appendTranscript(task.key, { role: "you", text: body });
       }
 
       saveTask(task);

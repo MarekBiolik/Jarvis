@@ -123,6 +123,21 @@ button { cursor: pointer; }
   letter-spacing: 0.04em;
 }
 .chat-head p { margin: 0; color: var(--g300); }
+.chat-tools { margin-top: 8px; }
+.chat-tools button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--g700);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--g200);
+  font: 500 0.72rem/1 var(--mono);
+  cursor: pointer;
+}
+.chat-tools button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .chat-head button {
   margin-top: 8px;
   height: 32px;
