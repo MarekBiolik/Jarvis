@@ -281,9 +281,29 @@ export function createServer(deps = createDeps()) {
         return;
       }
 
-      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/app.css" || url.pathname === "/app.js")) {
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/" ||
+          url.pathname === "/app.css" ||
+          url.pathname === "/app.js" ||
+          url.pathname === "/shell.js" ||
+          url.pathname === "/sessions.css" ||
+          url.pathname === "/sessions.js")
+      ) {
         const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
         serveFile(res, UI_ROOT, rel);
+        return;
+      }
+
+      // Same shell document for Run deep-links; client reads the path.
+      if (req.method === "GET" && (url.pathname === "/sessions" || url.pathname === "/sessions.html")) {
+        serveFile(res, UI_ROOT, "index.html");
+        return;
+      }
+
+      if (req.method === "GET" && (url.pathname === "/prototype/sessions.html" || url.pathname === "/prototype/sessions")) {
+        res.writeHead(302, { location: "/sessions" });
+        res.end();
         return;
       }
 
@@ -291,6 +311,12 @@ export function createServer(deps = createDeps()) {
         if (url.pathname === "/orbit") {
           res.writeHead(302, { location: "/orbit/" });
           res.end();
+          return;
+        }
+        const embed = url.searchParams.get("embed") === "1";
+        // Shell owns /orbit/ in the manager; the map itself is only embedded (?embed=1) or standalone.
+        if (url.pathname === "/orbit/" && !embed) {
+          serveFile(res, UI_ROOT, "index.html");
           return;
         }
         const rel = decodeURIComponent(url.pathname.slice("/orbit/".length)) || "index.html";

@@ -82,18 +82,58 @@ body.online .hud { opacity: 1; transform: none; }
   transform: translateY(-14px); pointer-events: none; transition: right 0.5s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.8s, transform 0.8s;
 }
 .hud-top > * { pointer-events: auto; }
-.brand-col { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.brand-col { display: flex; flex-direction: column; gap: 10px; flex: none; }
 .brand { display: flex; align-items: center; gap: 12px; }
-.logo { width: 30px; height: 30px; position: relative; flex: none; filter: drop-shadow(0 0 8px rgba(89, 206, 248, 0.45)); }
+.logo { width: 36px; height: 36px; position: relative; flex: none; }
 .logo svg { width: 100%; height: 100%; overflow: visible; }
-.logo .spin { transform-origin: 24px 24px; animation: spin 14s linear infinite; }
+.logo .spin { transform-origin: 24px 24px; animation: spin 18s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-h1 { margin: 0; font: 600 22px/1 var(--display); letter-spacing: 0.16em; color: #fff; white-space: nowrap; }
-h1 b { font-weight: 600; letter-spacing: 0.16em; color: #fff; }
-.view-name { margin-left: 44px; font: 700 10.5px/1 var(--ui); letter-spacing: 0.3em; color: var(--orange); }
-.brand-actions { display: flex; gap: 8px; margin-top: 10px; }
+h1 { margin: 0; font: 600 1.25rem/1 var(--display); letter-spacing: 0.12em; color: #fff; white-space: nowrap; }
+h1 b { font-weight: 600; letter-spacing: 0.12em; color: #fff; }
+.view-name {
+  margin: 2px 0 0;
+  font: 500 0.68rem/1 var(--mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.brand-actions { display: flex; gap: 8px; }
 .burger { display: inline-flex; flex-direction: column; gap: 3px; width: 13px; }
 .burger i { height: 1.5px; background: currentColor; border-radius: 1px; }
+
+/* Embedded in the Jarvis shell — parent owns brand / Menu / Run|Orbit. */
+html.embed .brand-col { display: none; }
+html.embed body { background: var(--bg); }
+/* Shell owns the visible cold-start; keep the map warm underneath. */
+html.embed .boot { display: none !important; }
+html.embed .hud-top {
+  top: 18px; right: 18px; left: auto; bottom: 18px;
+  width: min(360px, calc(100vw - 36px));
+  flex-direction: column; align-items: stretch; justify-content: flex-start;
+  transform: none; gap: 12px;
+}
+html.embed .nav-col {
+  width: 100%; align-items: stretch; gap: 10px;
+  padding: 12px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel);
+}
+html.embed .nav-row {
+  flex-direction: column; align-items: stretch; gap: 8px;
+}
+html.embed .motion {
+  flex-direction: row; justify-content: space-between; align-items: center;
+  padding: 0; width: 100%;
+}
+html.embed .nav-row .tabs,
+html.embed .subtabs {
+  width: 100%; display: flex; flex-wrap: wrap;
+}
+html.embed .search { width: 100%; }
+html.embed .deck {
+  top: 18px; left: 18px; right: calc(min(360px, calc(100vw - 36px)) + 30px);
+  width: auto; transform: none;
+}
+html.embed body.panel-open .deck { left: 18px; width: auto; }
 
 .nav-col { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; min-width: 0; }
 .nav-row { display: flex; align-items: flex-start; gap: 10px; }
@@ -124,6 +164,10 @@ h1 b { font-weight: 600; letter-spacing: 0.16em; color: #fff; }
 /* ---------- zoom ---------- */
 .zoom { right: 22px; bottom: 20px; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 2px); background: var(--bg); transition: right 0.5s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.8s; }
 .zoom .pill { height: 30px; min-width: 34px; padding: 0 10px; border-color: transparent; background: none; font-size: 14px; }
+.zoom .pill.icon { width: 30px; min-width: 30px; padding: 0; }
+.zoom .pill.icon svg { width: 15px; height: 15px; }
+.zoom .pill.on { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.zoom-sep { width: 1px; align-self: stretch; margin: 3px 4px; background: var(--line); flex: none; }
 body.panel-open .zoom { right: calc(var(--panel-w) + 44px); }
 
 /* ---------- menu drawer ---------- */
@@ -230,6 +274,38 @@ body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: 
 .card.parked .ico { border-style: dashed; box-shadow: none; }
 .card.parked .cmeta b { color: var(--amber); }
 .deck .empty { color: var(--muted); padding: 20px; }
+.usage-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(22, 22, 22, 0.72);
+}
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 400 0.78rem/1.35 var(--mono);
+  color: var(--muted);
+}
+.usage-table th,
+.usage-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  vertical-align: top;
+}
+.usage-table th {
+  color: var(--dim);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  background: var(--bg);
+  position: sticky;
+  top: 0;
+}
+.usage-table td { color: var(--text); }
+.usage-table tr:last-child td { border-bottom: 0; }
 .health-group .fix { margin: -4px 0 10px; font: 400 12.5px/1.45 var(--ui); color: var(--muted); }
 .health-group.warn h3 span { color: var(--amber); }
 .health-group .card { grid-template-areas: "ico name" "ico cmeta" "desc desc"; }
@@ -409,9 +485,10 @@ body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: 
   .brand-col { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; width: 100%; }
   .logo { width: 24px; height: 24px; }
   h1 { font-size: 17px; }
-  .view-name { margin: 0; flex: 1; text-align: right; font-size: 9.5px; }
+  .view-name { margin: 2px 0 0; text-align: left; }
   .brand-actions { margin: 0; width: 100%; }
   .brand-actions .pill { flex: 1; height: 32px; }
+  #menu, #sys { order: 0; }
   .nav-col { width: 100%; align-items: stretch; gap: 8px; }
   .nav-row { flex-wrap: wrap; gap: 8px; }
   .motion { flex-direction: row; order: 2; }
@@ -419,8 +496,6 @@ body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: 
   .nav-row .tabs { order: 1; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .nav-row .tabs::-webkit-scrollbar { display: none; }
   .tabs .tab { flex: 1 0 auto; padding: 0 7px; font-size: 12px; }
-  #recenter { order: 3; margin-left: auto; }
-  #sound { order: 4; }
   .search { width: 100%; }
   .subtabs { align-self: stretch; }
   .subtabs .tab { flex: 1; }

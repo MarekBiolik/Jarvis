@@ -22,7 +22,6 @@ const HUD_TONE = {
 let selected = null;
 let model = { columns: {}, approvals: [] };
 let showDebug = false;
-let showUsage = false;
 const status = document.getElementById("status");
 
 function escapeHtml(value) {
@@ -110,79 +109,6 @@ function threadHtml(task) {
     .join("");
 }
 
-function formatCosts(costs) {
-  if (!costs || !Object.keys(costs).length) return "—";
-  return Object.entries(costs)
-    .map(([unit, amount]) => `${Number(amount).toFixed(4)} ${unit}`)
-    .join(" · ");
-}
-
-function usageBlock(task) {
-  const usage = task?.usage;
-  if (!usage) {
-    return `
-    <div class="usage">
-      <p class="kicker">Usage</p>
-      <p class="sub">No usage recorded yet.</p>
-    </div>`;
-  }
-  const summary = `Total ${escapeHtml(usage.tokens?.totalTokens ?? 0)} tokens · ${escapeHtml(formatCosts(usage.costs))}`;
-  const rows = [];
-  for (const phase of usage.byPhase ?? []) {
-    rows.push({
-      phase: phase.phase,
-      subtask: "—",
-      model: "—",
-      tokens: phase.totalTokens,
-      costs: phase.costs,
-    });
-  }
-  for (const rowModel of usage.byModel ?? []) {
-    rows.push({
-      phase: "—",
-      subtask: "—",
-      model: `${rowModel.provider ?? ""}/${rowModel.modelId}`,
-      tokens: rowModel.totalTokens,
-      costs: rowModel.costs,
-    });
-  }
-  for (const sub of usage.bySubtask ?? []) {
-    if (sub.subtaskId === "none") continue;
-    rows.push({
-      phase: "—",
-      subtask: sub.subtaskId,
-      model: "—",
-      tokens: sub.totalTokens,
-      costs: sub.costs,
-    });
-  }
-  const body = rows.length
-    ? rows
-        .map(
-          (row) => `
-      <tr>
-        <td>${escapeHtml(row.phase)}</td>
-        <td>${escapeHtml(row.subtask)}</td>
-        <td>${escapeHtml(row.model)}</td>
-        <td>${escapeHtml(row.tokens)}</td>
-        <td>${escapeHtml(formatCosts(row.costs))}</td>
-      </tr>`,
-        )
-        .join("")
-    : `<tr><td colspan="5">No breakdown rows</td></tr>`;
-  return `
-    <div class="usage">
-      <p class="kicker">Usage</p>
-      <p class="mono">${summary}</p>
-      <table class="usage-table">
-        <thead>
-          <tr><th>Phase</th><th>Subtask</th><th>Model</th><th>Tokens</th><th>Cost</th></tr>
-        </thead>
-        <tbody>${body}</tbody>
-      </table>
-    </div>`;
-}
-
 function simulationBlock(task) {
   if (!task || !showDebug) return "";
   const prs = task.prs ?? [];
@@ -249,7 +175,6 @@ function renderChat(list) {
           ${agentLine}
           ${deferred}
           <div class="chat-tools actions">
-            <button type="button" data-toggle-usage class="${showUsage ? "on" : ""}">Usage</button>
             <button type="button" data-toggle-debug class="${showDebug ? "on" : ""}">Debug</button>
           </div>
         </header>
@@ -259,7 +184,6 @@ function renderChat(list) {
           <input name="text" placeholder="Message the session…" autocomplete="off" ${current ? "" : "disabled"}>
           <button type="submit" ${current ? "" : "disabled"}>Send</button>
         </form>
-        ${current && showUsage ? usageBlock(current) : ""}
         ${simulationBlock(current)}
       </section>
     </div>`;
@@ -301,7 +225,6 @@ async function refresh() {
     };
     const count = tasks().length;
     status.textContent = `Ledger · ${count} active · ${data.generatedAt ?? ""}`;
-    document.getElementById("live-badge").textContent = "Ledger";
     render();
   } catch (err) {
     status.textContent = `Pipeline error: ${err.message}`;
@@ -336,11 +259,6 @@ document.body.addEventListener("submit", async (event) => {
 });
 
 document.body.addEventListener("click", async (event) => {
-  if (event.target.closest("[data-toggle-usage]")) {
-    showUsage = !showUsage;
-    render();
-    return;
-  }
   if (event.target.closest("[data-toggle-debug]")) {
     showDebug = !showDebug;
     render();

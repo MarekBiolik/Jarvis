@@ -3,39 +3,101 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS · Pipeline</title>
+  <title>JARVIS</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><circle cx='24' cy='24' r='20' fill='none' stroke='%2359CEF8' stroke-width='1.5' stroke-dasharray='3 4'/><circle cx='24' cy='24' r='11' fill='none' stroke='%2359CEF8' stroke-width='1.6'/><circle cx='24' cy='24' r='3' fill='%2359CEF8'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&family=Roboto:wght@400;500;700&family=Saira:wght@600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/sessions.css">
 </head>
-<body>
-  <header class="top">
-    <div class="brand">
-      <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
-        <circle class="spin" cx="24" cy="24" r="21" fill="none" stroke="#59CEF8" stroke-opacity=".55" stroke-dasharray="3 4"/>
-        <circle cx="24" cy="24" r="13" fill="none" stroke="#59CEF8" stroke-width="1.6"/>
-        <path d="M24 3.5v6.5M24 38v6.5M3.5 24h6.5M38 24h6.5" fill="none" stroke="#B0B0B0" stroke-width="1.4" stroke-linecap="round"/>
-        <circle cx="24" cy="24" r="3.2" fill="#59CEF8"/>
-      </svg>
-      <div>
-        <h1>JARVIS</h1>
-        <p class="eyebrow">Pipeline</p>
-        <p class="hint" id="hint">Message the session. Accept drafts when asked. Usage and Debug stay tucked away.</p>
+<body class="shell shell-booting">
+  <div id="shell-boot" class="shell-boot" role="status" aria-live="polite">
+    <div class="shell-boot-inner">
+      <div class="shell-boot-logo">
+        <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+          <circle class="spin" cx="24" cy="24" r="21" fill="none" stroke="#59CEF8" stroke-opacity=".55" stroke-dasharray="3 4"/>
+          <circle cx="24" cy="24" r="13" fill="none" stroke="#59CEF8" stroke-width="1.6"/>
+          <path d="M24 3.5v6.5M24 38v6.5M3.5 24h6.5M38 24h6.5" fill="none" stroke="#B0B0B0" stroke-width="1.4" stroke-linecap="round"/>
+          <circle cx="24" cy="24" r="3.2" fill="#59CEF8"/>
+        </svg>
+        <div>
+          <div class="shell-boot-title">JARVIS</div>
+          <div class="shell-boot-sub">COLD START</div>
+        </div>
+      </div>
+      <pre id="shell-boot-log" class="shell-boot-log"></pre>
+      <div class="shell-boot-bar"><i id="shell-boot-fill"></i></div>
+      <div class="shell-boot-pct">
+        <span id="shell-boot-stage">INITIALIZING</span>
+        <span id="shell-boot-num">0%</span>
       </div>
     </div>
-    <nav class="modes" aria-label="Views">
-      <a class="mode on" href="/" aria-current="page">Pipeline</a>
-      <a class="mode" href="/orbit/">Orbit</a>
+  </div>
+
+  <header class="top shell-top">
+    <div class="brand-col">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+          <circle class="spin" cx="24" cy="24" r="21" fill="none" stroke="#59CEF8" stroke-opacity=".55" stroke-dasharray="3 4"/>
+          <circle cx="24" cy="24" r="13" fill="none" stroke="#59CEF8" stroke-width="1.6"/>
+          <path d="M24 3.5v6.5M24 38v6.5M3.5 24h6.5M38 24h6.5" fill="none" stroke="#B0B0B0" stroke-width="1.4" stroke-linecap="round"/>
+          <circle cx="24" cy="24" r="3.2" fill="#59CEF8"/>
+        </svg>
+        <div>
+          <h1>JARVIS</h1>
+          <p class="eyebrow" id="eyebrow">Run</p>
+        </div>
+      </div>
+      <div class="brand-actions">
+        <nav class="run-actions" id="run-actions" aria-label="Run views">
+          <button type="button" class="pill on" data-run="pipeline" aria-pressed="true">Pipeline</button>
+          <button type="button" class="pill" data-run="sessions" aria-pressed="false">Sessions</button>
+        </nav>
+        <div class="orbit-actions" id="orbit-actions" hidden>
+          <button type="button" class="pill" id="btn-menu" aria-expanded="false">
+            <span class="burger" aria-hidden="true"><i></i><i></i><i></i></span>Menu
+          </button>
+          <button type="button" class="pill" id="btn-sys" aria-expanded="false">System</button>
+        </div>
+      </div>
+    </div>
+    <nav class="modes" aria-label="Modes">
+      <button type="button" class="mode on" data-mode="run" aria-pressed="true">Run</button>
+      <button type="button" class="mode" data-mode="orbit" aria-pressed="false">Orbit</button>
     </nav>
-    <p class="badge" id="live-badge">Ledger</p>
   </header>
 
-  <main id="stage">
-    <section id="view-chat" class="view on"></section>
-  </main>
-  <p class="status" id="status" role="status"></p>
+  <div class="shell-body">
+    <section id="pane-run" class="shell-pane on" data-pane="run">
+      <div id="run-pipeline" class="run-view on">
+        <main id="stage">
+          <section id="view-chat" class="view on"></section>
+        </main>
+        <p class="status" id="status" role="status"></p>
+      </div>
+      <div id="run-sessions" class="run-view" hidden>
+        <div class="toolbar" id="toolbar"></div>
+        <div class="ledger-layout">
+          <section class="ledger-main" id="ledger-main" aria-label="Session ledger"></section>
+          <aside class="ledger-detail" id="ledger-detail" aria-live="polite"></aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="pane-orbit" class="shell-pane" data-pane="orbit" hidden>
+      <iframe
+        id="orbit-frame"
+        class="orbit-frame"
+        title="JARVIS Orbit"
+        src="/orbit/?embed=1"
+        loading="eager"
+      ></iframe>
+    </section>
+  </div>
+
+  <script src="/shell.js" type="module"></script>
   <script src="/app.js" type="module"></script>
+  <script src="/sessions.js" type="module"></script>
 </body>
 </html>
