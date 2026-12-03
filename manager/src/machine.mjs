@@ -187,9 +187,10 @@ async function launchSession(task, phase, { session, reposConfig, issueTracker, 
   const branches = planBranches(task, reposConfig);
   task.branches = branches;
   const cwd = ensureScratch(task.key);
+  const scopedBranches = extra.branches ?? branches;
   extra = issueExtra(task, tracker, {
     ...extra,
-    branches,
+    branches: scopedBranches,
     repos: reposConfig.repos,
   });
 
@@ -342,37 +343,100 @@ function ingestOpenArtifacts(task) {
   return null;
 }
 
-async function ingestImplementArtifacts(task, codeHost) {
-  const result = readArtifact(task.key, "implement.json");
-  if (!result) return null;
+function implementArtifactName(subtaskId) {
+  if (!subtaskId || subtaskId === "all") return "implement.json";
+  return `implement-${subtaskId}.json`;
+}
 
-  const repoIds =
-    result.repoIds ??
-    task.branches?.map((b) => b.repoId) ??
-    [];
+function nextImplementSubtask(task) {
+  if (!task.subtasks?.length) {
+    return { id: "all", repoIds: [], status: "pending", synthetic: true };
+  }
+  return task.subtasks.find((s) => s.status !== "done") ?? null;
+}
+
+function allImplementSubtasksDone(task) {
+  if (!task.subtasks?.length) return true;
+  return task.subtasks.every((s) => s.status === "done");
+}
+
+async function openDraftsForImplement(task, codeHost, { repoIds, branchRows, subtaskId }) {
   const uniqueRepos = [...new Set(repoIds)];
   for (const repoId of uniqueRepos) {
     const branch =
+      branchRows.find((b) => b.repoId === repoId)?.branch ??
       task.branches?.find((b) => b.repoId === repoId)?.branch ??
-      `jarvis/${task.key}/main`;
+      `jarvis/${task.key}/${!subtaskId || subtaskId === "all" ? "main" : subtaskId}`;
     await codeHost.openDraft({
       key: task.key,
       repoId,
       branch,
-      title: `${task.key}: ${task.title || repoId}`,
+      title: `${task.key}: ${task.title || repoId}${
+        subtaskId && subtaskId !== "all" ? ` (${subtaskId})` : ""
+      }`,
     });
   }
-  for (const sub of task.subtasks) {
-    sub.status = "done";
+}
+
+async function ingestImplementArtifacts(task, codeHost) {
+  if (!task.subtasks?.length) {
+    const result = readArtifact(task.key, "implement.json");
+    if (!result) return null;
+    const repoIds =
+      result.repoIds ??
+      task.branches?.map((b) => b.repoId) ??
+      [];
+    await openDraftsForImplement(task, codeHost, {
+      repoIds,
+      branchRows: task.branches ?? [],
+      subtaskId: "all",
+    });
+    clearArtifact(task.key, "implement.json");
+    clearAttempt(task);
+    task.blocked = null;
+    await refreshPrs(task, codeHost);
+    if (task.prs.length > 0) {
+      task.phase = "verify";
+      task.blocked = null;
+      clearAttempt(task);
+    }
+    return "implemented";
   }
-  clearArtifact(task.key, "implement.json");
+
+  let ingested = null;
+  for (const sub of task.subtasks) {
+    if (sub.status === "done") continue;
+    const artifactName = implementArtifactName(sub.id);
+    const result = readArtifact(task.key, artifactName);
+    if (!result) continue;
+
+    const branchRows = (task.branches ?? []).filter((b) => b.subtaskId === sub.id);
+    const repoIds =
+      result.repoIds ??
+      (branchRows.length ? branchRows.map((b) => b.repoId) : sub.repoIds) ??
+      [];
+    await openDraftsForImplement(task, codeHost, {
+      repoIds,
+      branchRows,
+      subtaskId: sub.id,
+    });
+    sub.status = "done";
+    clearArtifact(task.key, artifactName);
+    clearAttempt(task);
+    task.blocked = null;
+    ingested = `implemented:${sub.id}`;
+    break;
+  }
+
+  if (!ingested) return null;
+
   await refreshPrs(task, codeHost);
-  if (task.prs.length > 0) {
+  if (allImplementSubtasksDone(task) && task.prs.length > 0) {
     task.phase = "verify";
     task.blocked = null;
     clearAttempt(task);
   }
-  return "implemented";
+  return ingested;
 }
 
 function ingestVerifyArtifacts(task) {
@@ -584,23 +648,40 @@ export async function stepTask(key, deps) {
       // Deferred / already-attempted: leave blocked as-is (chat shows lastDeferred).
     }
   } else if (task.phase === "implement") {
-    planBranches(task, reposConfig);
     task.branches = planBranches(task, reposConfig);
+    const next = nextImplementSubtask(task);
     if (
-      !exists(path.join(taskDir(task.key), "implement.json")) &&
-      task.prs.length === 0 &&
-      !alreadyAttempted(task, "implement")
+      next &&
+      task.blocked !== "no_artifact" &&
+      !alreadyAttempted(task, "implement", next.id) &&
+      !exists(path.join(taskDir(task.key), implementArtifactName(next.id)))
     ) {
-      const launched = await launchSession(task, "implement", { session, reposConfig, jira });
-      if (launched?.deferred) log.push({ type: "deferred", phase: "implement" });
-      else if (launched) {
-        log.push({ type: "session", phase: "implement", id: launched.run.id });
+      const subBranches = (task.branches ?? []).filter((b) => b.subtaskId === next.id);
+      const launched = await launchSession(task, "implement", {
+        session,
+        reposConfig,
+        jira,
+        extra: {
+          subtaskId: next.id,
+          reason: next.id,
+          branches: subBranches.length ? subBranches : task.branches,
+        },
+      });
+      if (launched?.deferred) {
+        log.push({ type: "deferred", phase: "implement", subtaskId: next.id });
+      } else if (launched) {
+        log.push({
+          type: "session",
+          phase: "implement",
+          id: launched.run.id,
+          subtaskId: next.id,
+        });
         if (launched.run.status === "finished") {
           const ingested = await ingestImplementArtifacts(task, codeHost);
           if (ingested) log.push({ type: "ingest", result: ingested });
           if (!ingested) {
             task.blocked = "no_artifact";
-            log.push({ type: "no_artifact", phase: "implement" });
+            log.push({ type: "no_artifact", phase: "implement", subtaskId: next.id });
           }
         }
       }

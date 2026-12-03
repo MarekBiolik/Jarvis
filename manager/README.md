@@ -5,7 +5,7 @@ Local phase machine for tracker-assigned work (fixture by default; optional Jira
 ## Phases
 
 1. **open** — analyze → `plan.json` or clarify (+ approved Jira comment)
-2. **implement** — code/tests on `jarvis/<KEY>/<subtask>` → draft PRs (no reviewers)
+2. **implement** — one session per plan subtask (or a single `all` session) on `jarvis/<KEY>/<subtask>` → draft PRs (no reviewers). Usage attributes tokens to that subtask.
 3. **verify** — self-review / CI; ready-for-review needs approval
 4. **maintain** — rebase & CI fixes freely; comment replies & merge need approval
 

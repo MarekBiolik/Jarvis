@@ -40,6 +40,13 @@ export function buildPrompt({ phase, key, cwd, extra = {} }) {
       ? `Human follow-up (from chat or Jira):\n${extra.humanReply}`
       : "",
     extra.reason ? `Reason for this run: ${extra.reason}` : "",
+    extra.subtaskId
+      ? `Subtask focus: ${extra.subtaskId}. Only implement this subtask. Write ${
+          !extra.subtaskId || extra.subtaskId === "all"
+            ? "implement.json"
+            : `implement-${extra.subtaskId}.json`
+        } when done.`
+      : "",
     extra.comments
       ? `Review comments to address:\n${JSON.stringify(extra.comments, null, 2)}`
       : "",
