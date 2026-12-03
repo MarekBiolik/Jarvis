@@ -49,16 +49,24 @@ export function expandPath(value, { home = homeDir(), jarvisRoot = JARVIS_ROOT }
   return path.resolve(s);
 }
 
+function expandProjectPaths(proj) {
+  if (proj.path) proj.path = expandPath(proj.path);
+  if (Array.isArray(proj.roots)) {
+    for (const root of proj.roots) {
+      if (root?.path) root.path = expandPath(root.path);
+    }
+  }
+}
+
 function expandSources(raw) {
   const sources = structuredClone(raw);
-  if (sources.core?.file) {
-    sources.core.file = expandPath(sources.core.file);
-  }
+  // Legacy `core` in settings is ignored; scan hardcodes Jarvis README.
+  delete sources.core;
   for (const pack of sources.skills || []) {
     if (pack.path) pack.path = expandPath(pack.path);
   }
   for (const proj of sources.projects || []) {
-    if (proj.path) proj.path = expandPath(proj.path);
+    expandProjectPaths(proj);
   }
   if (sources.usage?.transcriptsRoot) {
     sources.usage.transcriptsRoot = expandPath(sources.usage.transcriptsRoot);
@@ -73,14 +81,12 @@ function expandSources(raw) {
 /** Expand only fields that belong in the on-disk settings file. */
 export function materializeTemplate(raw) {
   const sources = structuredClone(raw);
-  if (sources.core?.file) {
-    sources.core.file = expandPath(sources.core.file);
-  }
+  delete sources.core;
   for (const pack of sources.skills || []) {
     if (pack.path) pack.path = expandPath(pack.path);
   }
   for (const proj of sources.projects || []) {
-    if (proj.path) proj.path = expandPath(proj.path);
+    expandProjectPaths(proj);
   }
   if (sources.usage?.transcriptsRoot) {
     sources.usage.transcriptsRoot = expandPath(sources.usage.transcriptsRoot);

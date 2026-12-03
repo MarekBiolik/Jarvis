@@ -1,11 +1,15 @@
 import { listJsonFiles, readJson, writeJson, ensureDir } from "./fsutil.mjs";
 import { getPaths, statePath, taskDir } from "./paths.mjs";
 
-export function emptyTask(key, { title = "", issueVersion = "1", tracker = "fixture" } = {}) {
+export function emptyTask(
+  key,
+  { title = "", issueVersion = "1", tracker = "fixture", projectId = null } = {},
+) {
   return {
     key,
     title,
     tracker,
+    projectId: projectId ?? null,
     phase: "open",
     blocked: null,
     plan: null,
@@ -17,6 +21,8 @@ export function emptyTask(key, { title = "", issueVersion = "1", tracker = "fixt
     lastSeenIssueVersion: issueVersion,
     /** Prevents re-launching the same phase until input changes. */
     sessionAttempt: null,
+    /** After the current session finishes, do not launch the next one. */
+    holdNext: false,
     humanReply: null,
     openAgentId: null,
     lastDeferred: null,
@@ -58,6 +64,7 @@ export function upsertAssigned(issue) {
     existing.title = issue.title ?? existing.title;
     existing.lastSeenIssueVersion = issue.version ?? existing.lastSeenIssueVersion;
     if (issue.tracker) existing.tracker = issue.tracker;
+    if (issue.projectId && !existing.projectId) existing.projectId = issue.projectId;
     if (
       existing.plan &&
       issue.version &&
@@ -73,6 +80,7 @@ export function upsertAssigned(issue) {
       title: issue.title ?? issue.key,
       issueVersion: issue.version ?? "1",
       tracker: issue.tracker ?? "fixture",
+      projectId: issue.projectId ?? null,
     }),
   );
 }
@@ -136,6 +144,7 @@ export function syncPrs(task, prStatuses) {
     comments: pr.comments ?? [],
     approved: pr.approved ?? false,
     merged: pr.merged ?? false,
+    url: pr.url ?? null,
   }));
   return task;
 }

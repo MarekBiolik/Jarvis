@@ -24,7 +24,7 @@ describe("isolation", () => {
     assert.ok(!dir.startsWith(deps.reposConfig.repos[0].path));
   });
 
-  it("planBranches names jarvis/<KEY>/<subtask> per repo", () => {
+  it("planBranches names jarvis/<KEY>/<subtask> per repo with worktree paths", () => {
     root = makeTempRoot();
     const deps = createTestDeps(root);
     const branches = planBranches(
@@ -42,5 +42,32 @@ describe("isolation", () => {
       ["jarvis/PROJ-1/api", "jarvis/PROJ-1/e2e"],
     );
     assert.equal(branchName("PROJ-9", "all"), "jarvis/PROJ-9/main");
+    const appRepo = deps.reposConfig.repos.find((r) => r.id === "app");
+    assert.equal(
+      branches[0].path,
+      path.join(appRepo.path, ".jarvis", "worktrees", "jarvis", "PROJ-1", "api"),
+    );
+    assert.equal(branches[0].repoPath, appRepo.path);
+  });
+
+  it("planBranches empty repoIds stay on the task project", () => {
+    root = makeTempRoot();
+    const deps = createTestDeps(root);
+    deps.reposConfig.repos = deps.reposConfig.repos.map((r) => ({
+      ...r,
+      projectId: r.id === "app" ? "app" : "system-tests",
+    }));
+    const branches = planBranches(
+      {
+        key: "PROJ-1",
+        projectId: "app",
+        subtasks: [{ id: "all", repoIds: [], status: "pending" }],
+      },
+      deps.reposConfig,
+    );
+    assert.deepEqual(
+      branches.map((b) => b.repoId),
+      ["app"],
+    );
   });
 });

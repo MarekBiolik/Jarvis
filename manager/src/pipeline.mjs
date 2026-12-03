@@ -36,6 +36,15 @@ function readTranscriptTail(key, limit = 40) {
   return out;
 }
 
+function issueUrlFor(task) {
+  const key = String(task.key ?? "");
+  const base = String(process.env.JIRA_BASE_URL ?? "").replace(/\/$/, "");
+  if (base && /^[A-Z][A-Z0-9]+-\d+$/i.test(key)) {
+    return `${base}/browse/${encodeURIComponent(key)}`;
+  }
+  return null;
+}
+
 function cardFromTask(task) {
   const run = latestRun(task);
   return {
@@ -43,6 +52,9 @@ function cardFromTask(task) {
     title: task.title,
     phase: task.phase,
     blocked: task.blocked,
+    projectId: task.projectId ?? null,
+    issueUrl: issueUrlFor(task),
+    holdNext: Boolean(task.holdNext),
     badge: badge(task),
     fault: task.runs?.some((r) => r.status === "error") ?? false,
     sessionAttempt: task.sessionAttempt ?? null,
@@ -50,7 +62,9 @@ function cardFromTask(task) {
     humanReply: task.humanReply ?? null,
     subtasks: (task.subtasks ?? []).map((s) => ({
       id: s.id,
+      title: s.title ?? s.id,
       status: s.status,
+      repoIds: Array.isArray(s.repoIds) ? s.repoIds : [],
     })),
     prs: (task.prs ?? []).map((p) => ({
       id: p.id,
@@ -60,6 +74,7 @@ function cardFromTask(task) {
       behind: p.behind ?? false,
       approved: p.approved ?? false,
       merged: p.merged ?? false,
+      url: p.url ?? null,
     })),
     pendingApprovals: (task.pendingApprovals ?? [])
       .filter((a) => a.status === "pending")

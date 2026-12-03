@@ -1,15 +1,16 @@
 import { upsertAssigned, loadTask, saveTask } from "./ledger.mjs";
 import { appendTranscript } from "./pipeline.mjs";
+import { resolveDefaultProjectId } from "./settings.mjs";
 
 /**
  * Normalize inbound events from webhook or tick into ledger updates.
  *
  * Supported types:
- * - assigned: { type, key, title?, version?, tracker? }
+ * - assigned: { type, key, title?, version?, tracker?, projectId? }
  * - issue_updated: { type, key, title?, version?, comment? }
  * - comment: { type, key, comment: { body, author } }
  */
-export function intakeEvent(event, { issueTracker, jira } = {}) {
+export function intakeEvent(event, { issueTracker, jira, reposConfig } = {}) {
   const tracker = issueTracker ?? jira;
   if (!event || !event.type) {
     throw new Error("intake event requires type");
@@ -35,11 +36,16 @@ export function intakeEvent(event, { issueTracker, jira } = {}) {
           description: event.description,
         });
       }
+      const projectId = resolveDefaultProjectId(
+        reposConfig,
+        event.projectId ?? issue.projectId ?? null,
+      );
       const task = upsertAssigned({
         key: event.key,
         title: event.title ?? issue.title,
         version: event.version ?? issue.version ?? "1",
         tracker: event.tracker ?? issue.tracker ?? "fixture",
+        projectId,
       });
       return { ok: true, action: "upserted", task };
     }
@@ -86,7 +92,7 @@ export function intakeEvent(event, { issueTracker, jira } = {}) {
 /**
  * Reconcile assigned issues from the issue tracker port into the ledger (no model).
  */
-export async function reconcileAssigned(issueTracker) {
+export async function reconcileAssigned(issueTracker, { reposConfig } = {}) {
   const assigned = await issueTracker.listAssigned();
   return assigned.map((issue) =>
     intakeEvent(
@@ -96,8 +102,9 @@ export async function reconcileAssigned(issueTracker) {
         title: issue.title,
         version: issue.version,
         tracker: issue.tracker,
+        projectId: issue.projectId,
       },
-      { issueTracker },
+      { issueTracker, reposConfig },
     ),
   );
 }

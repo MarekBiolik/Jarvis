@@ -39,3 +39,18 @@ export function createDeps(overrides = {}) {
     reposConfig,
   };
 }
+
+/** Reload repos + ports after settings change (keeps session port). */
+export function refreshDeps(deps, overrides = {}) {
+  const next = createDeps({
+    ...overrides,
+    session: overrides.session ?? deps.session,
+    sessionOptions: overrides.sessionOptions,
+  });
+  deps.reposConfig = next.reposConfig;
+  deps.issueTracker = next.issueTracker;
+  deps.jira = next.issueTracker;
+  deps.codeHost = next.codeHost;
+  deps.bitbucket = next.codeHost;
+  return deps;
+}

@@ -12,6 +12,8 @@ const runWithQueue = document.getElementById("run-with-queue");
 const runPipeline = document.getElementById("run-pipeline");
 const runBoard = document.getElementById("run-board");
 const runSessions = document.getElementById("run-sessions");
+const runSettingsGear = document.getElementById("run-settings-gear");
+const runSettingsPop = document.getElementById("run-settings-pop");
 const bootEl = document.getElementById("shell-boot");
 const bootLog = document.getElementById("shell-boot-log");
 const bootFill = document.getElementById("shell-boot-fill");
@@ -23,6 +25,7 @@ const state = {
   runPane: "pipeline",
   orbitTitle: "Orbit",
   orbitReady: false,
+  openSystem: false,
   booting: true,
   taskCount: null,
   tasksError: null,
@@ -35,17 +38,29 @@ function pathFor(next = state) {
   return "/";
 }
 
-function stateFromPath(pathname = location.pathname) {
+function stateFromPath(pathname = location.pathname, search = location.search) {
+  const params = new URLSearchParams(search);
+  const openSystem = params.get("system") === "1";
   if (pathname === "/orbit" || pathname.startsWith("/orbit/")) {
-    return { mode: "orbit", runPane: state.runPane };
+    return { mode: "orbit", runPane: state.runPane, openSystem };
   }
   if (pathname.startsWith("/sessions")) {
-    return { mode: "run", runPane: "sessions" };
+    return { mode: "run", runPane: "sessions", openSystem: false };
   }
   if (pathname.startsWith("/board")) {
-    return { mode: "run", runPane: "board" };
+    return { mode: "run", runPane: "board", openSystem: false };
   }
-  return { mode: "run", runPane: "pipeline" };
+  return { mode: "run", runPane: "pipeline", openSystem: false };
+}
+
+function maybeOpenSystem() {
+  if (!state.openSystem || !state.orbitReady || state.booting || state.mode !== "orbit") return;
+  state.openSystem = false;
+  postOrbit("system");
+  // Drop ?system=1 from the URL without leaving Orbit.
+  if (new URLSearchParams(location.search).get("system") === "1") {
+    history.replaceState({ mode: state.mode, runPane: state.runPane }, "", "/orbit/");
+  }
 }
 
 function postOrbit(action, extra = {}) {
@@ -90,6 +105,16 @@ function applyChrome() {
   paneRun.classList.toggle("on", !onOrbit);
   paneOrbit.hidden = !onOrbit;
   paneOrbit.classList.toggle("on", onOrbit);
+  if (onOrbit) window.JarvisRunSettings?.setOpen(false);
+  else window.JarvisOrbitShellSettings?.setOpen(false);
+  const runOpen = document.getElementById("run-settings-pop")?.hidden === false;
+  const orbitOpen = document.getElementById("orbit-settings-pop")?.hidden === false;
+  if (!runOpen && !orbitOpen) {
+    runSettingsGear?.classList.remove("on");
+    runSettingsGear?.setAttribute("aria-expanded", "false");
+  }
+  document.body.classList.toggle("mode-orbit", onOrbit);
+  document.body.classList.toggle("mode-run", !onOrbit);
 
   if (runWithQueue) {
     runWithQueue.hidden = onSessions || onOrbit;
@@ -128,6 +153,7 @@ function applyChrome() {
 function navigate(next, { push = true } = {}) {
   state.mode = next.mode;
   state.runPane = next.runPane ?? state.runPane;
+  if (typeof next.openSystem === "boolean") state.openSystem = next.openSystem;
   applyChrome();
   const url = pathFor();
   if (push && url !== location.pathname) {
@@ -135,6 +161,7 @@ function navigate(next, { push = true } = {}) {
   } else if (!push) {
     history.replaceState({ mode: state.mode, runPane: state.runPane }, "", url);
   }
+  maybeOpenSystem();
 }
 
 function wait(ms) {
@@ -323,6 +350,7 @@ window.addEventListener("message", (event) => {
     if (data.title) state.orbitTitle = data.title;
     if (!state.booting && state.mode === "orbit") applyChrome();
     else if (state.booting) setOrbitPaused(true);
+    maybeOpenSystem();
   }
   if (data.action === "view" && data.title) {
     state.orbitTitle = data.title;
@@ -348,3 +376,10 @@ frame?.addEventListener("load", () => {
   if (state.booting || state.mode !== "orbit") setOrbitPaused(true);
 });
 runShellBoot();
+// After boot ends, System may still be waiting on openSystem.
+const bootWatch = setInterval(() => {
+  if (!state.booting) {
+    clearInterval(bootWatch);
+    maybeOpenSystem();
+  }
+}, 200);

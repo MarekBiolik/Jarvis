@@ -1,9 +1,4 @@
 {
-  "core": {
-    "id": "core",
-    "label": "Jarvis",
-    "file": "$JARVIS_ROOT/README.md"
-  },
   "skills": [
     {
       "id": "user",
@@ -23,5 +18,9 @@
   "usage": {
     "out": "usage.json",
     "transcriptsRoot": "$HOME/.cursor/projects"
+  },
+  "integrations": {
+    "task": false,
+    "pr": false
   }
 }

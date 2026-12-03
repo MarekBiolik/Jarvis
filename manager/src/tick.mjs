@@ -4,7 +4,9 @@ import { stepAll } from "./machine.mjs";
 
 export async function runTick(deps = createDeps()) {
   const tracker = deps.issueTracker ?? deps.jira;
-  const intakeResults = await reconcileAssigned(tracker);
+  const intakeResults = await reconcileAssigned(tracker, {
+    reposConfig: deps.reposConfig,
+  });
   const stepResults = await stepAll(deps);
   return { intakeResults, stepResults };
 }

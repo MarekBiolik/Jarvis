@@ -1,10 +1,10 @@
-/** LED board — Mine phases + Watch (analysis / review) lanes. */
+/** LED board — Mine + Watch; cards from Observer-shaped /api/subtasks. */
 
 const MINE_COLUMNS = [
   { id: "open", title: "OPEN", hint: "plan · clarify", tint: "#59CEF8" },
   { id: "implement", title: "IMPLEMENT", hint: "code · draft PR", tint: "#3b82f6" },
-  { id: "verify", title: "VERIFY", hint: "self-review · CI", tint: "#14b8a6" },
-  { id: "maintain", title: "MAINTAIN", hint: "comments · approvals", tint: "#f59e0b" },
+  { id: "verification", title: "VERIFY", hint: "self-review · CI", tint: "#14b8a6" },
+  { id: "pr-maintain", title: "MAINTAIN", hint: "comments · approvals", tint: "#f59e0b" },
   { id: "merged", title: "MERGED", hint: "shipped", tint: "#34d048" },
 ];
 
@@ -18,19 +18,11 @@ const COLUMN_TINT = Object.fromEntries(ALL_COLUMNS.map((c) => [c.id, c.tint]));
 const MINE_IDS = new Set(MINE_COLUMNS.map((c) => c.id));
 
 const boardEl = document.getElementById("board");
-const cards = new Map(); // key -> { el, canvas, agent, column }
+const cards = new Map(); // card.key -> record
 let agents = [];
 let boardVisible = false;
 let rafId = 0;
-let selectedKey = null;
-
-function hudToRobotState(hud, phase) {
-  if (phase === "merged") return "idle";
-  if (hud === "waiting") return "waiting";
-  if (hud === "working") return "working";
-  if (hud === "error") return "error";
-  return "idle";
-}
+let selectedTaskKey = null;
 
 function providerKind(provider) {
   const p = String(provider ?? "").toLowerCase();
@@ -40,55 +32,198 @@ function providerKind(provider) {
   return "other";
 }
 
-function taskToAgent(task, hud, columnOverride) {
-  const sinceMs = Date.parse(task.updatedAt ?? 0);
-  const column = columnOverride ?? task.phase;
+function prBadge(prUrl) {
+  if (typeof prUrl !== "string" || !/^https?:\/\//i.test(prUrl)) return null;
+  try {
+    const url = new URL(prUrl);
+    const number =
+      url.pathname.match(/\/pull-requests\/(\d+)(?:\/|$)/)?.[1] ??
+      url.pathname.match(/\/pull\/(\d+)(?:\/|$)/)?.[1];
+    return { label: number ? `#${number}` : "PR", url: url.href };
+  } catch {
+    return null;
+  }
+}
+
+function cardLabel(card) {
+  const hideDefault =
+    card.subtask === "default" && Number(card.task_subtask_count) === 1;
+  return hideDefault ? String(card.task) : `${card.task}: ${card.subtask}`;
+}
+
+function cardToAgent(card) {
+  const state = card.activity?.state || "idle";
+  const sinceMs = Date.parse(card.activity?.since ?? card.updatedAt ?? 0);
+  const session = (card.sessions ?? []).find((s) => !s.ended) ?? card.sessions?.[0];
+  const kind = card.kind || providerKind(session?.provider);
+  const holdOff = card.auto_dispatch?.enabled === false || state === "hold";
   return {
-    task: task.key,
-    name: task.key,
-    id: task.key,
-    kind: providerKind(
-      task.session?.provider ?? task.runs?.[task.runs.length - 1]?.provider,
-    ),
-    state: hudToRobotState(hud, task.phase),
-    detail: String(task.title ?? "").slice(0, 40),
+    key: card.key,
+    task: card.task,
+    name: card.task,
+    id: card.key,
+    kind,
+    state,
+    detail: String(card.title ?? "").slice(0, 40),
     since: Number.isFinite(sinceMs) ? sinceMs / 1000 : Date.now() / 1000,
-    column,
-    column_tint: COLUMN_TINT[column] ?? null,
+    column: card.phase,
+    column_tint: COLUMN_TINT[card.phase] ?? null,
+    holdNext: holdOff,
+    phase: card.phase,
+    project: card.project || "—",
+    repo: card.repository || card.project || "—",
+    subtask: cardLabel(card),
+    issueUrl: typeof card.jira_url === "string" ? card.jira_url : null,
+    pr: prBadge(card.pr),
+    auto_dispatch: card.auto_dispatch ?? { enabled: !holdOff, available: true },
+    demo: Boolean(card.demo),
   };
 }
 
+function syncCardChrome(rec) {
+  const a = rec.agent;
+  if (rec.projectEl) rec.projectEl.textContent = a.project || "—";
+  if (rec.repoEl) rec.repoEl.textContent = a.repo || "—";
+  if (rec.subtaskEl) {
+    const label = a.subtask || a.task;
+    rec.subtaskEl.textContent = label;
+    rec.subtaskEl.title = label;
+    if (a.issueUrl) {
+      rec.subtaskEl.href = a.issueUrl;
+      rec.subtaskEl.target = "_blank";
+      rec.subtaskEl.rel = "noopener noreferrer";
+    } else {
+      rec.subtaskEl.removeAttribute("href");
+      rec.subtaskEl.removeAttribute("target");
+    }
+  }
+  if (rec.badgeEl) {
+    const pr = a.pr;
+    rec.badgeEl.hidden = !pr;
+    if (pr) {
+      rec.badgeEl.textContent = pr.label;
+      rec.badgeEl.title = pr.url ? `Open PR ${pr.label}` : pr.label;
+      if (pr.url) {
+        rec.badgeEl.href = pr.url;
+        rec.badgeEl.target = "_blank";
+        rec.badgeEl.rel = "noopener noreferrer";
+      } else {
+        rec.badgeEl.removeAttribute("href");
+        rec.badgeEl.removeAttribute("target");
+      }
+    }
+  }
+
+  const btn = rec.pauseBtn;
+  if (!btn) return;
+  const paused = Boolean(a.holdNext);
+  const merged = a.phase === "merged" || a.demo;
+  btn.hidden = merged;
+  // Green/on = running allowed; red/off = hold.
+  btn.classList.toggle("on", !paused);
+  btn.classList.toggle("off", paused);
+  btn.setAttribute("aria-checked", String(!paused));
+  btn.title = paused
+    ? "Resume automatic Jarvis actions"
+    : "Pause further agent launches on this task";
+  rec.wrap.classList.toggle("paused", paused && !merged);
+  rec.wrap.classList.toggle("on", a.task === selectedTaskKey);
+}
+
 function ensureCard(agent) {
-  const key = agent.task;
+  const key = agent.key;
   let rec = cards.get(key);
   if (rec) {
     rec.agent = agent;
     rec.column = agent.column;
-    rec.el.classList.toggle("on", key === selectedKey);
+    syncCardChrome(rec);
     return rec;
   }
-  const el = document.createElement("button");
-  el.type = "button";
+
+  const wrap = document.createElement("div");
+  wrap.className = "card-wrap";
+  wrap.dataset.card = key;
+  wrap.dataset.task = agent.task;
+
+  const el = document.createElement("article");
   el.className = "card";
-  el.dataset.task = key;
-  el.setAttribute("aria-label", `Open ${key} in chat`);
-  el.innerHTML = `<canvas width="172" height="320"></canvas>`;
-  el.classList.toggle("on", key === selectedKey);
-  el.addEventListener("click", () => {
+  el.tabIndex = 0;
+  el.setAttribute("role", "button");
+  el.setAttribute("aria-label", `Open ${agent.task} in chat`);
+  el.innerHTML = `
+    <header class="card-meta-head">
+      <span class="card-project"></span>
+      <span class="card-repo"></span>
+    </header>
+    <a class="card-subtask"></a>
+    <div class="card-stage">
+      <canvas class="agent-canvas" width="200" height="190"></canvas>
+    </div>
+    <div class="card-foot">
+      <canvas class="agent-status" width="144" height="21"></canvas>
+      <a class="card-badge" hidden></a>
+    </div>`;
+
+  const openTask = () => {
     if (agent.demo) return;
     window.dispatchEvent(
       new CustomEvent("jarvis:select-task", {
-        detail: { key, openPipeline: true },
+        detail: { key: agent.task, openPipeline: true },
+      }),
+    );
+  };
+  el.addEventListener("click", (event) => {
+    if (event.target.closest("a, button, label")) return;
+    openTask();
+  });
+  el.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openTask();
+    }
+  });
+
+  const pauseBtn = document.createElement("button");
+  pauseBtn.type = "button";
+  pauseBtn.className = "card-pause off";
+  pauseBtn.setAttribute("role", "switch");
+  pauseBtn.setAttribute("aria-label", "Pause further work");
+  pauseBtn.innerHTML = `<span class="card-pause-track" aria-hidden="true"><span class="card-pause-knob"></span></span>`;
+  pauseBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (agent.demo) return;
+    const current = cards.get(key)?.agent;
+    window.dispatchEvent(
+      new CustomEvent("jarvis:hold-task", {
+        detail: { key: agent.task, holdNext: !current?.holdNext },
       }),
     );
   });
+
   if (agent.demo) {
-    el.classList.add("demo");
-    el.setAttribute("aria-label", `${key} (demo)`);
+    wrap.classList.add("demo");
+    el.setAttribute("aria-label", `${agent.task} (demo)`);
     el.title = "Demo card";
   }
-  rec = { el, canvas: el.querySelector("canvas"), agent, column: agent.column };
+
+  el.querySelector(".card-stage").appendChild(pauseBtn);
+  wrap.appendChild(el);
+  rec = {
+    wrap,
+    el,
+    pauseBtn,
+    canvas: el.querySelector(".agent-canvas"),
+    statusCanvas: el.querySelector(".agent-status"),
+    projectEl: el.querySelector(".card-project"),
+    repoEl: el.querySelector(".card-repo"),
+    subtaskEl: el.querySelector(".card-subtask"),
+    badgeEl: el.querySelector(".card-badge"),
+    agent,
+    column: agent.column,
+  };
   cards.set(key, rec);
+  syncCardChrome(rec);
   return rec;
 }
 
@@ -113,7 +248,7 @@ function buildColumn(col, list) {
     empty.textContent = "No tasks";
     stack.appendChild(empty);
   } else {
-    for (const a of list) stack.appendChild(ensureCard(a).el);
+    for (const a of list) stack.appendChild(ensureCard(a).wrap);
   }
   colEl.appendChild(head);
   colEl.appendChild(stack);
@@ -142,56 +277,79 @@ function buildLane({ id, title, columns, byCol }) {
   return lane;
 }
 
-/** Demo cards so Watch lanes are visible before real watch data exists. */
-function watchDemoAgents() {
-  const now = Date.now() / 1000;
+function watchDemoCards() {
+  const now = new Date().toISOString();
   return [
     {
+      key: "OPS-12:default",
       task: "OPS-12",
-      name: "OPS-12",
-      id: "watch-ops-12",
+      title: "Explore water intake API",
+      subtask: "default",
+      phase: "analysis",
+      project: "ops",
+      repository: "ops",
+      jira_url: null,
+      pr: null,
+      activity: { state: "idle", since: now },
+      hold: null,
+      sessions: [],
       kind: "copilot",
-      state: "idle",
-      detail: "Explore water intake API",
-      since: now - 420,
-      column: "analysis",
-      column_tint: COLUMN_TINT.analysis,
+      auto_dispatch: { enabled: true, available: false },
+      task_subtask_count: 1,
       demo: true,
     },
     {
+      key: "PROJ-44:default",
       task: "PROJ-44",
-      name: "PROJ-44",
-      id: "watch-proj-44",
+      title: "Spike offline sync notes",
+      subtask: "default",
+      phase: "analysis",
+      project: "proj",
+      repository: "proj",
+      jira_url: null,
+      pr: null,
+      activity: { state: "waiting", since: now },
+      hold: null,
+      sessions: [],
       kind: "claude",
-      state: "waiting",
-      detail: "Spike offline sync notes",
-      since: now - 90,
-      column: "analysis",
-      column_tint: COLUMN_TINT.analysis,
+      auto_dispatch: { enabled: true, available: false },
+      task_subtask_count: 1,
       demo: true,
     },
     {
+      key: "OPS-9:default",
       task: "OPS-9",
-      name: "OPS-9",
-      id: "watch-ops-9",
+      title: "Auth middleware review",
+      subtask: "default",
+      phase: "review",
+      project: "ops",
+      repository: "ops",
+      jira_url: null,
+      pr: "https://example.com/pull/9",
+      activity: { state: "working", since: now },
+      hold: null,
+      sessions: [],
       kind: "copilot",
-      state: "working",
-      detail: "PR review · auth middleware",
-      since: now - 180,
-      column: "review",
-      column_tint: COLUMN_TINT.review,
+      auto_dispatch: { enabled: true, available: false },
+      task_subtask_count: 1,
       demo: true,
     },
     {
+      key: "PROJ-18:default",
       task: "PROJ-18",
-      name: "PROJ-18",
-      id: "watch-proj-18",
+      title: "Second pass on PDF",
+      subtask: "default",
+      phase: "review",
+      project: "proj",
+      repository: "proj",
+      jira_url: null,
+      pr: null,
+      activity: { state: "waiting", since: now },
+      hold: null,
+      sessions: [],
       kind: "grok",
-      state: "waiting",
-      detail: "Need second pass on PDF",
-      since: now - 1200,
-      column: "review",
-      column_tint: COLUMN_TINT.review,
+      auto_dispatch: { enabled: true, available: false },
+      task_subtask_count: 1,
       demo: true,
     },
   ];
@@ -231,7 +389,7 @@ function renderBoardDom() {
 
   boardEl.replaceChildren(frag);
 
-  const keep = new Set(agents.map((a) => a.task));
+  const keep = new Set(agents.map((a) => a.key));
   for (const key of [...cards.keys()]) {
     if (!keep.has(key)) cards.delete(key);
   }
@@ -243,10 +401,11 @@ function paintFrame(now) {
     return;
   }
   const t = now | 0;
-  const paint = globalThis.AgentRobot?.paintCard;
-  if (paint) {
+  const robot = globalThis.AgentRobot;
+  if (robot?.paintAgent) {
     for (const rec of cards.values()) {
-      paint(rec.canvas, rec.agent, t);
+      robot.paintAgent(rec.canvas, rec.agent, t);
+      if (rec.statusCanvas) robot.paintStatus(rec.statusCanvas, rec.agent, t);
     }
   }
   rafId = requestAnimationFrame(paintFrame);
@@ -269,28 +428,38 @@ function setVisible(on) {
 }
 
 /**
- * Update board from pipeline + optional watch lists.
- * @param {Array} list assigned tasks (mine phases)
- * @param {(task) => string} hudStateFn
- * @param {string|null} selected
+ * Update board from Observer-shaped /api/subtasks payload.
+ * @param {{ cards?: Array, columns?: Array }} payload
+ * @param {string|null} selected issue key (task), not card key
  * @param {{ analysis?: Array, review?: Array }} [watch]
  */
-export function updateBoard(list, hudStateFn, selected, watch = {}) {
-  selectedKey = selected ?? null;
-  const mine = (list ?? [])
-    .filter((task) => MINE_IDS.has(task.phase))
-    .map((task) => taskToAgent(task, hudStateFn(task)));
-  const analysis = (watch.analysis ?? []).map((task) =>
-    taskToAgent(task, hudStateFn(task), "analysis"),
-  );
-  const review = (watch.review ?? []).map((task) =>
-    taskToAgent(task, hudStateFn(task), "review"),
-  );
+export function updateBoard(payload, selected, watch = {}) {
+  selectedTaskKey = selected ?? null;
+  const rawCards = Array.isArray(payload?.cards) ? payload.cards : [];
+  const mine = rawCards
+    .filter((c) => MINE_IDS.has(c.phase))
+    .map(cardToAgent);
+  const analysis = (watch.analysis ?? []).map(cardToAgent);
+  const review = (watch.review ?? []).map(cardToAgent);
   const watchAgents =
-    analysis.length || review.length ? [...analysis, ...review] : watchDemoAgents();
+    analysis.length || review.length
+      ? [...analysis, ...review]
+      : watchDemoCards().map(cardToAgent);
   const next = [...mine, ...watchAgents];
   const dump = JSON.stringify(
-    next.map((a) => [a.task, a.column, a.state, a.detail, a.kind, a.since]),
+    next.map((a) => [
+      a.key,
+      a.column,
+      a.state,
+      a.kind,
+      a.holdNext,
+      a.project,
+      a.repo,
+      a.subtask,
+      a.issueUrl,
+      a.pr?.label,
+      a.pr?.url,
+    ]),
   );
   const prev = boardEl?.dataset.sig;
   if (dump !== prev) {
@@ -299,10 +468,10 @@ export function updateBoard(list, hudStateFn, selected, watch = {}) {
     renderBoardDom();
   } else {
     for (const a of next) {
-      const rec = cards.get(a.task);
+      const rec = cards.get(a.key);
       if (rec) {
         rec.agent = a;
-        rec.el.classList.toggle("on", a.task === selectedKey);
+        syncCardChrome(rec);
       }
     }
   }

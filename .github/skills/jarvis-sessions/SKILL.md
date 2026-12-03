@@ -22,7 +22,7 @@ Ledger has no project entity. **Project** = issue-key prefix (`PROJ` from `PROJ-
 | Subtask | `task.subtasks` from plan | **Implement only**; missing list → synthetic `all` |
 | Session | `task.runs[]` | One run per launch; retries / `ci_red` add more runs |
 
-Repos from `manager/repos.json` are **session metadata**, not a nav level.
+Repos come from implementable `projects` in `~/.jarvis/sources.json` (machine defaults stay in `manager/repos.json`). They are **session metadata**, not a nav level.
 
 Session fields that matter in the UI: `id` / `agentId`, `phase`, `subtaskId`, `provider`, `modelId`, `status`, usage credits (Copilot).
 

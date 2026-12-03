@@ -19,9 +19,13 @@ Edit that file to add projects, then rebuild:
   "id": "gymmanager",
   "label": "GymManager",
   "path": "E:/Work/GymManager",
-  "color": "#ff6a2b"
+  "color": "#ff6a2b",
+  "implement": true,
+  "baseBranch": "main"
 }
 ```
+
+`implement: false` keeps the project on the skill map only (Jarvis uses this until a separate release track). The manager loads implementable projects from this same file — no checkout list in `manager/repos.json`.
 
 Repo keeps only the template + [`demo/data.js`](demo/data.js). Generated `data.js` / `usage.json` stay gitignored. Without a local `data.js`, the UI falls back to the demo brain.
 
