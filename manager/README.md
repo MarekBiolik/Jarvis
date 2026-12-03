@@ -20,7 +20,7 @@ cd manager
 npm test
 npm run mock:assign -- PROJ-1
 npm run tick
-npm run serve   # http://127.0.0.1:5211  shell: Run (pipeline · sessions) | Orbit (map · usage)
+npm run serve   # http://127.0.0.1:5211  shell: Run (board · chat · sessions) | Orbit (map · usage)
 ```
 
 Useful endpoints: `GET /api/pipeline` (chat UI), `GET /api/board`, `GET /api/usage`, `GET /api/usage/:key`, `POST /api/intake`, `POST /api/tick`, `POST /api/approvals/:key/:id/accept`, `POST /api/tasks/:key/message`.

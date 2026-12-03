@@ -287,6 +287,9 @@ export function createServer(deps = createDeps()) {
           url.pathname === "/app.css" ||
           url.pathname === "/app.js" ||
           url.pathname === "/shell.js" ||
+          url.pathname === "/board.css" ||
+          url.pathname === "/board.js" ||
+          url.pathname === "/robot.js" ||
           url.pathname === "/sessions.css" ||
           url.pathname === "/sessions.js")
       ) {
@@ -296,7 +299,13 @@ export function createServer(deps = createDeps()) {
       }
 
       // Same shell document for Run deep-links; client reads the path.
-      if (req.method === "GET" && (url.pathname === "/sessions" || url.pathname === "/sessions.html")) {
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/sessions" ||
+          url.pathname === "/sessions.html" ||
+          url.pathname === "/board" ||
+          url.pathname === "/board.html")
+      ) {
         serveFile(res, UI_ROOT, "index.html");
         return;
       }

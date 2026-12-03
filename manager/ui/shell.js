@@ -1,4 +1,4 @@
-/** One chrome shell: Run (pipeline/sessions) ↔ Orbit (embedded map). */
+/** One chrome shell: Run (pipeline/board/sessions) ↔ Orbit (embedded map). */
 
 const eyebrow = document.getElementById("eyebrow");
 const btnMenu = document.getElementById("btn-menu");
@@ -8,7 +8,9 @@ const orbitActions = document.getElementById("orbit-actions");
 const paneRun = document.getElementById("pane-run");
 const paneOrbit = document.getElementById("pane-orbit");
 const frame = document.getElementById("orbit-frame");
+const runWithQueue = document.getElementById("run-with-queue");
 const runPipeline = document.getElementById("run-pipeline");
+const runBoard = document.getElementById("run-board");
 const runSessions = document.getElementById("run-sessions");
 const bootEl = document.getElementById("shell-boot");
 const bootLog = document.getElementById("shell-boot-log");
@@ -29,6 +31,7 @@ const state = {
 function pathFor(next = state) {
   if (next.mode === "orbit") return "/orbit/";
   if (next.runPane === "sessions") return "/sessions";
+  if (next.runPane === "board") return "/board";
   return "/";
 }
 
@@ -38,6 +41,9 @@ function stateFromPath(pathname = location.pathname) {
   }
   if (pathname.startsWith("/sessions")) {
     return { mode: "run", runPane: "sessions" };
+  }
+  if (pathname.startsWith("/board")) {
+    return { mode: "run", runPane: "board" };
   }
   return { mode: "run", runPane: "pipeline" };
 }
@@ -51,8 +57,20 @@ function setOrbitPaused(paused) {
   postOrbit(paused ? "pause" : "resume");
 }
 
+function emitChrome() {
+  window.dispatchEvent(
+    new CustomEvent("jarvis:chrome", {
+      detail: { mode: state.mode, runPane: state.runPane, booting: state.booting },
+    }),
+  );
+}
+
 function applyChrome() {
   const onOrbit = state.mode === "orbit";
+  const onSessions = !onOrbit && state.runPane === "sessions";
+  const onPipeline = !onOrbit && state.runPane === "pipeline";
+  const onBoard = !onOrbit && state.runPane === "board";
+
   eyebrow.textContent = onOrbit ? state.orbitTitle : "Run";
   document.title = onOrbit ? `JARVIS · ${state.orbitTitle}` : "JARVIS · Run";
 
@@ -73,10 +91,19 @@ function applyChrome() {
   paneOrbit.hidden = !onOrbit;
   paneOrbit.classList.toggle("on", onOrbit);
 
-  runPipeline.hidden = state.runPane !== "pipeline";
-  runPipeline.classList.toggle("on", state.runPane === "pipeline");
-  runSessions.hidden = state.runPane !== "sessions";
-  runSessions.classList.toggle("on", state.runPane === "sessions");
+  if (runWithQueue) {
+    runWithQueue.hidden = onSessions || onOrbit;
+    runWithQueue.classList.toggle("on", onPipeline || onBoard);
+  }
+
+  runPipeline.hidden = !onPipeline;
+  runPipeline.classList.toggle("on", onPipeline);
+  if (runBoard) {
+    runBoard.hidden = !onBoard;
+    runBoard.classList.toggle("on", onBoard);
+  }
+  runSessions.hidden = !onSessions;
+  runSessions.classList.toggle("on", onSessions);
 
   if (runActions) runActions.hidden = onOrbit;
   if (orbitActions) orbitActions.hidden = !onOrbit;
@@ -86,6 +113,8 @@ function applyChrome() {
     btnSys?.setAttribute("aria-expanded", "false");
     btnSys?.classList.remove("on");
   }
+
+  emitChrome();
 
   if (state.booting) {
     // Keep Orbit warm-up paused under the boot overlay regardless of target pane.
@@ -277,6 +306,12 @@ window.addEventListener("popstate", () => {
   state.mode = next.mode;
   state.runPane = next.runPane;
   applyChrome();
+});
+
+window.addEventListener("jarvis:run", (event) => {
+  const runPane = event.detail?.runPane;
+  if (!runPane) return;
+  navigate({ mode: "run", runPane });
 });
 
 window.addEventListener("message", (event) => {

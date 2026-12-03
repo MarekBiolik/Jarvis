@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&family=Roboto:wght@400;500;700&family=Saira:wght@600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/board.css">
   <link rel="stylesheet" href="/sessions.css">
 </head>
 <body class="shell shell-booting">
@@ -51,7 +52,8 @@
       </div>
       <div class="brand-actions">
         <nav class="run-actions" id="run-actions" aria-label="Run views">
-          <button type="button" class="pill on" data-run="pipeline" aria-pressed="true">Pipeline</button>
+          <button type="button" class="pill" data-run="board" aria-pressed="false">Board</button>
+          <button type="button" class="pill on" data-run="pipeline" aria-pressed="true">Chat</button>
           <button type="button" class="pill" data-run="sessions" aria-pressed="false">Sessions</button>
         </nav>
         <div class="orbit-actions" id="orbit-actions" hidden>
@@ -70,11 +72,25 @@
 
   <div class="shell-body">
     <section id="pane-run" class="shell-pane on" data-pane="run">
-      <div id="run-pipeline" class="run-view on">
-        <main id="stage">
-          <section id="view-chat" class="view on"></section>
-        </main>
-        <p class="status" id="status" role="status"></p>
+      <div id="run-with-queue" class="run-with-queue on">
+        <aside id="task-queue" class="task-queue" aria-label="Task queue">
+          <button type="button" class="task-queue-toggle" id="task-queue-toggle" aria-expanded="true" title="Collapse queue">
+            <span class="task-queue-toggle-label">Queue</span>
+            <span class="task-queue-toggle-icon" aria-hidden="true"></span>
+          </button>
+          <div class="task-queue-body" id="task-queue-body"></div>
+        </aside>
+        <div class="run-main">
+          <div id="run-pipeline" class="run-view on">
+            <main id="stage">
+              <section id="view-chat" class="view on"></section>
+            </main>
+            <p class="status" id="status" role="status"></p>
+          </div>
+          <div id="run-board" class="run-view" hidden>
+            <div id="board" class="led-board" aria-label="Phase board"></div>
+          </div>
+        </div>
       </div>
       <div id="run-sessions" class="run-view" hidden>
         <div class="toolbar" id="toolbar"></div>
@@ -96,6 +112,7 @@
     </section>
   </div>
 
+  <script src="/robot.js"></script>
   <script src="/shell.js" type="module"></script>
   <script src="/app.js" type="module"></script>
   <script src="/sessions.js" type="module"></script>
