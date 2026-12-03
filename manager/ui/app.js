@@ -108,6 +108,72 @@ function threadHtml(task) {
     .join("");
 }
 
+function formatCosts(costs) {
+  if (!costs || !Object.keys(costs).length) return "—";
+  return Object.entries(costs)
+    .map(([unit, amount]) => `${Number(amount).toFixed(4)} ${unit}`)
+    .join(" · ");
+}
+
+function usageBlock(task) {
+  const usage = task?.usage;
+  if (!usage) return `<p class="sub">No usage recorded yet.</p>`;
+  const rows = [];
+  for (const phase of usage.byPhase ?? []) {
+    rows.push({
+      phase: phase.phase,
+      subtask: "—",
+      model: "—",
+      tokens: phase.totalTokens,
+      costs: phase.costs,
+    });
+  }
+  for (const model of usage.byModel ?? []) {
+    rows.push({
+      phase: "—",
+      subtask: "—",
+      model: `${model.provider ?? ""}/${model.modelId}`,
+      tokens: model.totalTokens,
+      costs: model.costs,
+    });
+  }
+  for (const sub of usage.bySubtask ?? []) {
+    if (sub.subtaskId === "none") continue;
+    rows.push({
+      phase: "—",
+      subtask: sub.subtaskId,
+      model: "—",
+      tokens: sub.totalTokens,
+      costs: sub.costs,
+    });
+  }
+  const body = rows.length
+    ? rows
+        .map(
+          (row) => `
+      <tr>
+        <td>${escapeHtml(row.phase)}</td>
+        <td>${escapeHtml(row.subtask)}</td>
+        <td>${escapeHtml(row.model)}</td>
+        <td>${escapeHtml(row.tokens)}</td>
+        <td>${escapeHtml(formatCosts(row.costs))}</td>
+      </tr>`,
+        )
+        .join("")
+    : `<tr><td colspan="5">No breakdown rows</td></tr>`;
+  return `
+    <div class="usage">
+      <p class="kicker">Usage</p>
+      <p class="mono">Total ${escapeHtml(usage.tokens?.totalTokens ?? 0)} tokens · ${escapeHtml(formatCosts(usage.costs))}</p>
+      <table class="usage-table">
+        <thead>
+          <tr><th>Phase</th><th>Subtask</th><th>Model</th><th>Tokens</th><th>Cost</th></tr>
+        </thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>`;
+}
+
 function simulationBlock(task) {
   if (!task) return "";
   const prs = task.prs ?? [];
@@ -176,6 +242,7 @@ function renderChat(list) {
         </header>
         <div class="thread">${threadHtml(current)}</div>
         ${decision ? `<div class="chat-decide">${decision}</div>` : ""}
+        ${current ? usageBlock(current) : ""}
         ${simulationBlock(current)}
         <form class="chat-form" data-chat="${current ? escapeHtml(current.key) : ""}">
           <input name="text" placeholder="Message the session…" autocomplete="off" ${current ? "" : "disabled"}>

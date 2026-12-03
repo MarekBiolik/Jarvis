@@ -13,6 +13,7 @@ import { writeJson } from "../src/fsutil.mjs";
 import { taskDir } from "../src/paths.mjs";
 import { loadTask, saveTask } from "../src/ledger.mjs";
 import { postTaskMessage } from "../src/messages.mjs";
+import { recordCursorRunUsage } from "../src/usage.mjs";
 
 function listen(server) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -214,6 +215,36 @@ describe("pipeline loop", () => {
     const text = fs.readFileSync(file, "utf8");
     assert.match(text, /Use ISO dates/);
     assert.equal(loadTask("PROJ-1").humanReply, "Use ISO dates");
+  });
+
+  it("GET /api/usage and pipeline card expose rollups", async () => {
+    root = makeTempRoot();
+    const deps = createTestDeps(root);
+    intakeEvent({ type: "assigned", key: "PROJ-1", version: "1" }, { jira: deps.jira });
+    recordCursorRunUsage({
+      taskKey: "PROJ-1",
+      phase: "open",
+      sessionId: "agent-1",
+      runId: "run-1",
+      modelId: "composer-2.5",
+      cumulativeUsage: { inputTokens: 11, outputTokens: 4, totalTokens: 15 },
+      cost: 0.2,
+    });
+
+    const pipe = pipelinePayload();
+    assert.equal(pipe.columns.open[0].usage.tokens.totalTokens, 15);
+    assert.equal(pipe.columns.open[0].usage.costs.cents, 0.2);
+
+    const server = createServer(deps);
+    await listen(server);
+    const { port } = server.address();
+    const all = await request(port, "/api/usage");
+    const one = await request(port, "/api/usage/PROJ-1");
+    server.close();
+    assert.equal(all.status, 200);
+    assert.equal(one.status, 200);
+    assert.equal(one.body.rollup.total.tokens.totalTokens, 15);
+    assert.equal(one.body.summary.byModel[0].modelId, "composer-2.5");
   });
 
   it("HTML serves ledger chat without sample demo", async () => {

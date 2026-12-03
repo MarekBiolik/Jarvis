@@ -16,6 +16,7 @@ import { stepTask, stepAll } from "./machine.mjs";
 import { runTick } from "./tick.mjs";
 import { postTaskMessage } from "./messages.mjs";
 import { loadReposConfig } from "./git/branches.mjs";
+import { usagePayload, usageSummary } from "./usage.mjs";
 
 const PORT = Number(process.env.JARVIS_MANAGER_PORT ?? 5211);
 const UI_ROOT = path.join(PACKAGE_ROOT, "ui");
@@ -125,6 +126,33 @@ export function createServer(deps = createDeps()) {
 
       if (req.method === "GET" && url.pathname === "/api/approvals") {
         send(res, 200, { approvals: listPendingApprovals(listTasks()) });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/usage") {
+        const tasks = listTasks();
+        send(res, 200, {
+          tasks: tasks.map((task) => ({
+            key: task.key,
+            summary: usageSummary(task.key),
+            ...usagePayload(task.key),
+          })),
+          generatedAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      const usageMatch = url.pathname.match(/^\/api\/usage\/([^/]+)$/);
+      if (req.method === "GET" && usageMatch) {
+        const key = decodeURIComponent(usageMatch[1]);
+        if (!loadTask(key)) {
+          send(res, 404, { error: "not_found" });
+          return;
+        }
+        send(res, 200, {
+          summary: usageSummary(key),
+          ...usagePayload(key),
+        });
         return;
       }
 

@@ -7,6 +7,12 @@ import {
   appendTranscript,
   writeRunStatus,
 } from "../pipeline.mjs";
+import {
+  applyCursorAgentCost,
+  recordCursorRunUsage,
+} from "../usage.mjs";
+
+const DEFAULT_CURSOR_MODEL = "composer-2.5";
 
 function readPrompt(phase) {
   const file = path.join(getPaths().PROMPTS_DIR, `${phase}.md`);
@@ -92,36 +98,83 @@ export function createFakeSessionPort({ handler } = {}) {
   };
 }
 
-function streamToTranscript(key, run) {
-  (async () => {
-    try {
-      for await (const event of run.stream()) {
-        if (event.type === "assistant") {
-          for (const block of event.message?.content ?? []) {
-            if (block.type === "text" && block.text) {
-              appendTranscript(key, { role: "agent", text: block.text });
-            }
+async function consumeRunStream(key, run, turnUsages = []) {
+  try {
+    for await (const event of run.stream()) {
+      if (event.type === "assistant") {
+        for (const block of event.message?.content ?? []) {
+          if (block.type === "text" && block.text) {
+            appendTranscript(key, { role: "agent", text: block.text });
           }
         }
+      } else if (event.type === "usage" && event.usage) {
+        turnUsages.push({
+          ...event.usage,
+          callId: event.run_id
+            ? `${event.run_id}:usage:${turnUsages.length}`
+            : undefined,
+        });
       }
-    } catch (err) {
-      appendTranscript(key, {
-        role: "system",
-        text: `stream error: ${err?.message ?? err}`,
-      });
     }
-  })();
+  } catch (err) {
+    appendTranscript(key, {
+      role: "system",
+      text: `stream error: ${err?.message ?? err}`,
+    });
+  }
+  return turnUsages;
 }
 
-async function finishLiveRun(key, agentId, run) {
+async function fetchCursorAgentUsage(agent, agentId, apiKey) {
+  try {
+    if (typeof agent?.getUsage === "function") {
+      return await agent.getUsage();
+    }
+    const { Agent } = await import("@cursor/sdk");
+    if (typeof Agent.getUsage === "function") {
+      return await Agent.getUsage(agentId, { apiKey });
+    }
+  } catch {
+    // Billing can lag; next tick retries via pendingCost.
+  }
+  return null;
+}
+
+async function finishLiveRun(key, agentId, run, meta = {}) {
+  const turnUsages = meta.turnUsages ?? [];
+  const modelId = meta.modelId ?? DEFAULT_CURSOR_MODEL;
+  const streamDone = consumeRunStream(key, run, turnUsages);
   try {
     const result = await run.wait();
+    await streamDone;
     const status = result?.status ?? "finished";
+    const resolvedModel =
+      result?.model?.id ?? run.model?.id ?? modelId;
+    const agentUsage = await fetchCursorAgentUsage(meta.agent, agentId, meta.apiKey);
+    const cost =
+      agentUsage?.cost?.chargedCents ?? agentUsage?.cost?.rawCostCents ?? null;
+    const recorded = recordCursorRunUsage({
+      taskKey: key,
+      phase: meta.phase ?? null,
+      subtaskId: meta.subtaskId ?? null,
+      sessionId: agentId,
+      runId: result?.id ?? run.id ?? agentId,
+      modelId: resolvedModel,
+      turnUsages,
+      cumulativeUsage: turnUsages.length ? null : result?.usage ?? run.usage ?? null,
+      cost,
+    });
+    if (cost == null && agentUsage) {
+      applyCursorAgentCost(key, agentId, agentUsage);
+    }
     writeRunStatus(key, {
-      runId: agentId,
+      runId: result?.id ?? agentId,
       agentId,
       status: status === "error" ? "error" : "finished",
       result: result?.result ?? null,
+      modelId: resolvedModel,
+      provider: "cursor",
+      usagePendingCost: Boolean(recorded.pendingCost),
       finishedAt: new Date().toISOString(),
     });
     appendTranscript(key, {
@@ -129,11 +182,14 @@ async function finishLiveRun(key, agentId, run) {
       text: `session ${agentId} ${status}`,
     });
   } catch (err) {
+    await streamDone.catch(() => {});
     writeRunStatus(key, {
       runId: agentId,
       agentId,
       status: "error",
       error: String(err?.message ?? err),
+      modelId,
+      provider: "cursor",
       finishedAt: new Date().toISOString(),
     });
     appendTranscript(key, {
@@ -148,9 +204,13 @@ async function finishLiveRun(key, agentId, run) {
  * Without the key, returns a deferred result so tick does not burn tokens.
  * Launch returns immediately with status running; completion is written to run-status.json.
  */
-export function createCursorSessionPort({ apiKey = process.env.CURSOR_API_KEY } = {}) {
+export function createCursorSessionPort({
+  apiKey = process.env.CURSOR_API_KEY,
+  modelId = DEFAULT_CURSOR_MODEL,
+} = {}) {
   return {
     kind: "cursor",
+    modelId,
     async launch({ phase, key, cwd, extra }) {
       if (!apiKey) {
         return {
@@ -159,14 +219,17 @@ export function createCursorSessionPort({ apiKey = process.env.CURSOR_API_KEY } 
           status: "deferred",
           reason: "CURSOR_API_KEY not set — session not launched",
           prompt: buildPrompt({ phase, key, cwd, extra }),
+          provider: "cursor",
+          modelId,
         };
       }
 
       const { Agent } = await import("@cursor/sdk");
       const prompt = buildPrompt({ phase, key, cwd, extra });
+      const resolvedModel = extra.modelId ?? modelId;
       const agent = await Agent.create({
         apiKey,
-        model: { id: "composer-2.5" },
+        model: { id: resolvedModel },
         local: { cwd },
       });
       const agentId = agent.agentId ?? agent.id ?? `cursor-${key}-${phase}-${Date.now()}`;
@@ -175,17 +238,26 @@ export function createCursorSessionPort({ apiKey = process.env.CURSOR_API_KEY } 
         text: `session ${agentId} started (${phase})`,
       });
       const run = await agent.send(prompt);
-      streamToTranscript(key, run);
       // Do not await wait() — tick must return; next tick finishes via run-status.json
-      finishLiveRun(key, agentId, run);
+      finishLiveRun(key, agentId, run, {
+        agent,
+        apiKey,
+        phase,
+        subtaskId: extra.subtaskId ?? null,
+        modelId: resolvedModel,
+        turnUsages: [],
+      });
       return {
         id: agentId,
         agentId,
         status: "running",
         prompt,
+        provider: "cursor",
+        modelId: resolvedModel,
+        subtaskId: extra.subtaskId ?? null,
       };
     },
-    async resume({ key, agentId, message, cwd }) {
+    async resume({ key, agentId, message, cwd, extra = {} }) {
       if (!apiKey) {
         appendTranscript(key, { role: "you", text: message });
         return {
@@ -193,15 +265,30 @@ export function createCursorSessionPort({ apiKey = process.env.CURSOR_API_KEY } 
           agentId,
           status: "deferred",
           reason: "CURSOR_API_KEY not set — message stored only",
+          provider: "cursor",
+          modelId,
         };
       }
       const { Agent } = await import("@cursor/sdk");
       appendTranscript(key, { role: "you", text: message });
       const agent = await Agent.resume(agentId, { apiKey });
       const run = await agent.send(message);
-      streamToTranscript(key, run);
-      finishLiveRun(key, agentId, run);
-      return { id: agentId, agentId, status: "running" };
+      finishLiveRun(key, agentId, run, {
+        agent,
+        apiKey,
+        phase: extra.phase ?? "open",
+        subtaskId: extra.subtaskId ?? null,
+        modelId: extra.modelId ?? modelId,
+        turnUsages: [],
+      });
+      return {
+        id: agentId,
+        agentId,
+        status: "running",
+        provider: "cursor",
+        modelId: extra.modelId ?? modelId,
+        subtaskId: extra.subtaskId ?? null,
+      };
     },
   };
 }

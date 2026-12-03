@@ -22,6 +22,34 @@ import {
   readRunStatus,
   appendTranscript,
 } from "./pipeline.mjs";
+import {
+  applyCursorAgentCost,
+  listPendingCursorCost,
+} from "./usage.mjs";
+
+async function refreshPendingUsageCosts(task) {
+  const pending = listPendingCursorCost(task.key);
+  if (!pending.length) return [];
+  const apiKey = process.env.CURSOR_API_KEY;
+  if (!apiKey) return [];
+  const updated = [];
+  const sessions = [...new Set(pending.map((e) => e.sessionId).filter(Boolean))];
+  try {
+    const { Agent } = await import("@cursor/sdk");
+    for (const sessionId of sessions) {
+      if (typeof Agent.getUsage !== "function") break;
+      try {
+        const agentUsage = await Agent.getUsage(sessionId, { apiKey });
+        updated.push(...applyCursorAgentCost(task.key, sessionId, agentUsage));
+      } catch {
+        // Cost may still be unavailable; leave pendingCost for a later tick.
+      }
+    }
+  } catch {
+    // SDK unavailable in this environment.
+  }
+  return updated;
+}
 
 function anyCiPending(prs) {
   return prs.some((pr) => !pr.merged && pr.ci === "pending");
@@ -181,6 +209,9 @@ async function launchSession(task, phase, { session, reposConfig, issueTracker, 
     agentId: run.agentId ?? run.id,
     phase,
     status: run.status === "finished" ? "finished" : "running",
+    provider: run.provider ?? session.kind ?? null,
+    modelId: run.modelId ?? session.modelId ?? null,
+    subtaskId: run.subtaskId ?? extra.subtaskId ?? null,
     startedAt: new Date().toISOString(),
     finishedAt: run.status === "finished" ? new Date().toISOString() : undefined,
   });
@@ -234,6 +265,9 @@ async function resumeOpenSession(task, { session, issueTracker, jira, reposConfi
     agentId,
     phase: "open",
     status: result.status === "finished" ? "finished" : "running",
+    provider: result.provider ?? session.kind ?? null,
+    modelId: result.modelId ?? session.modelId ?? null,
+    subtaskId: result.subtaskId ?? null,
     startedAt: new Date().toISOString(),
     finishedAt: result.status === "finished" ? new Date().toISOString() : undefined,
   });
@@ -474,6 +508,11 @@ export async function stepTask(key, deps) {
 
   if (consumeFinishedBackground(task)) {
     log.push({ type: "run_finished" });
+  }
+
+  const costUpdates = await refreshPendingUsageCosts(task);
+  if (costUpdates.length) {
+    log.push({ type: "usage_cost_refreshed", count: costUpdates.length });
   }
 
   maybeAdvanceAfterReady(task);
