@@ -20,7 +20,6 @@ import { exists } from "./fsutil.mjs";
 import {
   clearRunStatus,
   readRunStatus,
-  appendTranscript,
 } from "./pipeline.mjs";
 import {
   applyCursorAgentCost,
