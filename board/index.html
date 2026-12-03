@@ -120,7 +120,7 @@
       <button class="close" id="modal-close" aria-label="Close">×</button>
       <div class="eyebrow">SYSTEM // ARCHITECTURE</div>
       <h2>HOW JARVIS WORKS</h2>
-      <p class="lede">Every node is a real file on disk: global Cursor skills, project rules and source from Jarvis, GymManager, Budget and Testownik. <code>npm run build</code> scans <code>sources.json</code> into a graph. Seven hand-written layouts (a dotted 3D orb, a force-directed 3D graph, four 2D maps and a timeline) place it, and a canvas renderer draws it with thousands of dust particles at 60&nbsp;fps. Visual engine adapted from Claude-Code-Second-Brain (MIT).</p>
+      <p class="lede">Every node is a real file on disk: global Cursor skills, project rules and selected workspaces from your local settings. <code>npm run build</code> scans <code>~/.jarvis/sources.json</code> into a graph. Seven hand-written layouts (a dotted 3D orb, a force-directed 3D graph, four 2D maps and a timeline) place it, and a canvas renderer draws it with thousands of dust particles at 60&nbsp;fps. Visual engine adapted from Claude-Code-Second-Brain (MIT).</p>
       <div class="pipeline" id="pipeline"></div>
       <div class="specs" id="specs"></div>
       <ul class="features">
@@ -128,7 +128,7 @@
         <li><b>Perspective orbit camera.</b> Every camera property eases toward a goal, so fly-to, follow, zoom, pinch and auto-orbit share one code path.</li>
         <li><b>Morphing dust.</b> Every layout writes the same number of seeded particles, so switching views morphs one cloud into the next point by point. They're batched by color and brightness into a few dozen fills per frame.</li>
         <li><b>Fast glow pipeline.</b> Glows, hex badges and icons are pre-rendered once and stamped with additive blending, so there are no per-frame gradients for the heaviest layer.</li>
-        <li><b>Local sources.</b> Edit <code>board/sources.json</code> to add another project or skill root, then rebuild.</li>
+        <li><b>Local sources.</b> Run <code>npm run setup</code>, edit <code>~/.jarvis/sources.json</code>, then rebuild. The repo only ships a template + demo.</li>
         <li><b>Knowledge-graph extraction.</b> Frontmatter descriptions, <code>[[wikilink]]</code>s and relative markdown links become edges.</li>
         <li><b>Live, not hand-made.</b> Running <code>npm run open</code> rescans skills, rules and projects into <code>data.js</code>.</li>
       </ul>

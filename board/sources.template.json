@@ -1,0 +1,27 @@
+{
+  "core": {
+    "id": "core",
+    "label": "Jarvis",
+    "file": "$JARVIS_ROOT/README.md"
+  },
+  "skills": [
+    {
+      "id": "user",
+      "label": "User skills",
+      "path": "$HOME/.cursor/skills",
+      "color": "#59CEF8"
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor skills",
+      "path": "$HOME/.cursor/skills-cursor",
+      "color": "#B0B0B0"
+    }
+  ],
+  "projects": [],
+  "maxBodyChars": 40000,
+  "usage": {
+    "out": "usage.json",
+    "transcriptsRoot": "$HOME/.cursor/projects"
+  }
+}

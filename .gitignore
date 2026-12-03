@@ -7,6 +7,7 @@ dist/
 .vite/
 board/data.js
 board/usage.json
+board/sources.json
 _vendor/
 server/
 web/

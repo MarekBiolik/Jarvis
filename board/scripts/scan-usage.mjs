@@ -3,10 +3,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadSources, setupSources, settingsExist } from './lib/sources.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
-const sources = JSON.parse(fs.readFileSync(path.join(root, 'sources.json'), 'utf8'));
+
+if (!settingsExist()) {
+  const boot = setupSources();
+  console.log(`Auto-setup orbit settings → ${boot.path.replace(/\\/g, '/')}`);
+}
+
+let sources;
+try {
+  ({ sources } = loadSources());
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}
 
 const usageCfg = sources.usage || {};
 const outPath = path.resolve(root, usageCfg.out || 'usage.json');

@@ -2,13 +2,36 @@
 
 Local Canvas 2D map of **skills and rules only** — how many you have and where they live.
 
+## Settings (outside the repo)
+
+User paths are **not** committed. One-time config:
+
+```powershell
+npm run setup
+```
+
+Creates `%USERPROFILE%\.jarvis\sources.json` (Unix: `~/.jarvis/sources.json`) from [`sources.template.json`](sources.template.json). Override path with env `JARVIS_SOURCES`.
+
+Edit that file to add projects, then rebuild:
+
+```json
+{
+  "id": "gymmanager",
+  "label": "GymManager",
+  "path": "E:/Work/GymManager",
+  "color": "#ff6a2b"
+}
+```
+
+Repo keeps only the template + [`demo/data.js`](demo/data.js). Generated `data.js` / `usage.json` stay gitignored. Without a local `data.js`, the UI falls back to the demo brain.
+
 ## Run
 
 ```powershell
 npm run open
 ```
 
-`npm run open` refreshes transcript usage, rebuilds `data.js`, then opens the board. Skills deck shows uses / last used.
+`npm run open` refreshes transcript usage, rebuilds `data.js`, then opens the board. First build auto-runs setup if settings are missing.
 
 Rebuild graph only:
 
@@ -25,12 +48,10 @@ npm run usage
 From repo root in PowerShell (no `&&`):
 
 ```powershell
-cd board; npm run open
+cd board; npm run setup; npm run open
 ```
 
 See [`TODO.md`](TODO.md) for the planned live hook tracker.
-
-Add another project in [`sources.json`](sources.json).
 
 ## Attribution
 

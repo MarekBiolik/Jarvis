@@ -9,6 +9,7 @@
     "node": ">=18.3"
   },
   "scripts": {
+    "setup": "node scripts/setup-sources.mjs",
     "build": "node scripts/scan.mjs",
     "usage": "node scripts/scan-usage.mjs",
     "open": "node scripts/scan-usage.mjs && node scripts/scan.mjs && node scripts/open.mjs",
