@@ -1,3 +1,5 @@
+import { updateBoard } from "./board.js";
+
 const PHASES = [
   { id: "open", title: "OPEN", hint: "analysis · plan" },
   { id: "implement", title: "IMPLEMENT", hint: "code · draft PR" },
@@ -19,10 +21,15 @@ const HUD_TONE = {
   error: "#FF4D4D",
 };
 
+const QUEUE_COLLAPSED_KEY = "jarvis.taskQueue.collapsed";
+
 let selected = null;
 let model = { columns: {}, approvals: [] };
 let showDebug = false;
 const status = document.getElementById("status");
+const queueEl = document.getElementById("task-queue");
+const queueBody = document.getElementById("task-queue-body");
+const queueToggle = document.getElementById("task-queue-toggle");
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -139,6 +146,35 @@ function simulationBlock(task) {
     </div>`;
 }
 
+function isQueueCollapsed() {
+  try {
+    return localStorage.getItem(QUEUE_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function applyQueueCollapsed(collapsed) {
+  if (!queueEl || !queueToggle) return;
+  queueEl.classList.toggle("collapsed", collapsed);
+  queueToggle.setAttribute("aria-expanded", String(!collapsed));
+  queueToggle.title = collapsed ? "Expand queue" : "Collapse queue";
+}
+
+function setQueueCollapsed(collapsed) {
+  applyQueueCollapsed(collapsed);
+  try {
+    localStorage.setItem(QUEUE_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+function renderQueue(list) {
+  if (!queueBody) return;
+  queueBody.innerHTML = attentionList(list);
+}
+
 function renderChat(list) {
   const current = list.find((task) => task.key === selected) ?? list[0] ?? null;
   if (current) selected = current.key;
@@ -166,7 +202,6 @@ function renderChat(list) {
 
   document.getElementById("view-chat").innerHTML = `
     <div class="chat">
-      <aside class="calls">${attentionList(list)}</aside>
       <section class="chat-panel">
         <header class="chat-head">
           <p class="kicker" style="color:${tone}">${state}${state === "waiting" ? " · ?" : ""} · ${current ? escapeHtml(current.phase) : "—"}</p>
@@ -202,7 +237,9 @@ function pickDefault(list) {
 function render() {
   const list = tasks();
   if (!list.some((task) => task.key === selected)) selected = pickDefault(list);
+  renderQueue(list);
   renderChat(list);
+  updateBoard(list, hudState, selected);
 }
 
 async function api(pathname, { method = "GET", body } = {}) {
@@ -224,10 +261,10 @@ async function refresh() {
       approvals: data.approvals ?? [],
     };
     const count = tasks().length;
-    status.textContent = `Ledger · ${count} active · ${data.generatedAt ?? ""}`;
+    if (status) status.textContent = `Ledger · ${count} active · ${data.generatedAt ?? ""}`;
     render();
   } catch (err) {
-    status.textContent = `Pipeline error: ${err.message}`;
+    if (status) status.textContent = `Pipeline error: ${err.message}`;
   }
 }
 
@@ -236,9 +273,23 @@ async function decide(key, id, accept) {
     ? `/api/approvals/${encodeURIComponent(key)}/${encodeURIComponent(id)}/accept`
     : `/api/approvals/${encodeURIComponent(key)}/${encodeURIComponent(id)}/reject`;
   await api(path, { method: "POST", body: {} });
-  status.textContent = accept ? "Accepted" : "Rejected";
+  if (status) status.textContent = accept ? "Accepted" : "Rejected";
   await refresh();
 }
+
+queueToggle?.addEventListener("click", () => {
+  setQueueCollapsed(!queueEl.classList.contains("collapsed"));
+});
+
+window.addEventListener("jarvis:select-task", (event) => {
+  const key = event.detail?.key;
+  if (!key) return;
+  selected = key;
+  render();
+  if (event.detail?.openPipeline) {
+    window.dispatchEvent(new CustomEvent("jarvis:run", { detail: { runPane: "pipeline" } }));
+  }
+});
 
 document.body.addEventListener("submit", async (event) => {
   const form = event.target.closest("form[data-chat]");
@@ -254,7 +305,7 @@ document.body.addEventListener("submit", async (event) => {
     await refresh();
     document.querySelector(".chat-form input")?.focus();
   } catch (err) {
-    status.textContent = err.message;
+    if (status) status.textContent = err.message;
   }
 });
 
@@ -341,6 +392,7 @@ document.body.addEventListener("click", async (event) => {
   }
 });
 
-status.textContent = "Loading ledger…";
+applyQueueCollapsed(isQueueCollapsed());
+if (status) status.textContent = "Loading ledger…";
 refresh();
 setInterval(refresh, 8000);

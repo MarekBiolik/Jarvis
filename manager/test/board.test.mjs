@@ -87,7 +87,8 @@ describe("board API", () => {
     server.close();
 
     assert.equal(home.status, 200);
-    assert.match(home.body, /Pipeline/);
+    assert.match(home.body, /Board/);
+    assert.match(home.body, />Chat</);
     assert.match(home.body, /id="view-chat"/);
     assert.match(home.body, /Orbit/);
     assert.equal(orbit.status, 200);
