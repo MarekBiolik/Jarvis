@@ -18,7 +18,7 @@ describe("board-cards projector", () => {
       key: "PROJ-1",
       title: "Export",
       phase: "open",
-      projectId: "gym",
+      projectId: "lumen",
       holdNext: false,
       subtasks: [],
       prs: [],
@@ -31,8 +31,8 @@ describe("board-cards projector", () => {
     assert.equal(cards[0].task, "PROJ-1");
     assert.equal(cards[0].subtask, "default");
     assert.equal(cards[0].phase, "open");
-    assert.equal(cards[0].project, "gym");
-    assert.equal(cards[0].repository, "gym");
+    assert.equal(cards[0].project, "lumen");
+    assert.equal(cards[0].repository, "lumen");
     assert.equal(cards[0].task_subtask_count, 1);
     assert.equal(cards[0].activity.state, "idle");
     assert.equal(cards[0].auto_dispatch.enabled, true);
@@ -43,17 +43,17 @@ describe("board-cards projector", () => {
       key: "PROJ-2",
       title: "Split work",
       phase: "verify",
-      projectId: "gym",
+      projectId: "lumen",
       holdNext: false,
       subtasks: [
-        { id: "api", title: "API", status: "done", repoIds: ["gym"] },
+        { id: "api", title: "API", status: "done", repoIds: ["lumen"] },
         { id: "ui", title: "UI", status: "pending", repoIds: ["web"] },
       ],
       prs: [
         {
-          id: "github:gym:12",
-          repoId: "gym",
-          url: "https://github.com/acme/gym/pull/12",
+          id: "github:lumen:12",
+          repoId: "lumen",
+          url: "https://github.com/acme/lumen/pull/12",
           merged: false,
         },
         {
@@ -70,8 +70,8 @@ describe("board-cards projector", () => {
     assert.equal(cards.length, 2);
     assert.equal(cards[0].key, "PROJ-2:api");
     assert.equal(cards[0].phase, "verification");
-    assert.equal(cards[0].repository, "gym");
-    assert.equal(cards[0].pr, "https://github.com/acme/gym/pull/12");
+    assert.equal(cards[0].repository, "lumen");
+    assert.equal(cards[0].pr, "https://github.com/acme/lumen/pull/12");
     assert.equal(cards[1].key, "PROJ-2:ui");
     assert.equal(cards[1].repository, "web");
     assert.equal(cards[1].pr, "https://github.com/acme/web/pull/9");
@@ -82,9 +82,9 @@ describe("board-cards projector", () => {
       key: "PROJ-3",
       title: "Paused",
       phase: "implement",
-      projectId: "gym",
+      projectId: "lumen",
       holdNext: true,
-      subtasks: [{ id: "all", title: "all", status: "pending", repoIds: ["gym"] }],
+      subtasks: [{ id: "all", title: "all", status: "pending", repoIds: ["lumen"] }],
       prs: [],
       runs: [],
       pendingApprovals: [],
