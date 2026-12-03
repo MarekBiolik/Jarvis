@@ -394,4 +394,79 @@ describe("phase machine", () => {
     assert.equal(task.phase, "verify");
     assert.equal(task.prs.length, 1);
   });
+
+  it("holdNext blocks the next agent launch; accepted merge still runs", async () => {
+    root = makeTempRoot();
+    deps = createTestDeps(root, {
+      sessionHandler: async ({ phase, key }) => {
+        if (phase === "open") {
+          writePlanArtifact(key, { basedOn: "1", summary: "x", subtasks: [] });
+        }
+        if (phase === "implement") {
+          writeJson(path.join(taskDir(key), "implement.json"), {
+            repoIds: ["app"],
+            summary: "done",
+          });
+        }
+        if (phase === "verify") {
+          writeVerdictArtifact(key, { action: "ready", summary: "looks good" });
+        }
+      },
+    });
+
+    intakeEvent(
+      { type: "assigned", key: "PROJ-1", version: "1" },
+      { jira: deps.jira, reposConfig: deps.reposConfig },
+    );
+    await stepTask("PROJ-1", deps);
+    let task = loadTask("PROJ-1");
+    assert.equal(task.phase, "implement");
+
+    const { saveTask } = await import("../src/ledger.mjs");
+    task.holdNext = true;
+    saveTask(task);
+
+    const held = await stepTask("PROJ-1", deps);
+    assert.equal(held.blocked, "held");
+    assert.ok(held.log.some((e) => e.type === "held"));
+    task = loadTask("PROJ-1");
+    assert.equal(task.prs.length, 0);
+
+    task.holdNext = false;
+    task.blocked = null;
+    saveTask(task);
+    await stepTask("PROJ-1", deps);
+    task = loadTask("PROJ-1");
+    assert.equal(task.phase, "verify");
+    assert.equal(task.prs.length, 1);
+
+    const pr = deps.bitbucket.listForKey("PROJ-1")[0];
+    deps.bitbucket.setCi(pr.id, "green");
+    await stepTask("PROJ-1", deps);
+    task = loadTask("PROJ-1");
+    const readyApproval = task.pendingApprovals.find((a) => a.kind === "mark_ready");
+    assert.ok(readyApproval);
+    await acceptApproval("PROJ-1", readyApproval.id, deps);
+
+    task = loadTask("PROJ-1");
+    assert.equal(task.phase, "maintain");
+    deps.bitbucket.setApproved(pr.id, true);
+    task.pendingApprovals = task.pendingApprovals.map((a) =>
+      a.status === "pending" ? { ...a, status: "rejected" } : a,
+    );
+    task.blocked = null;
+    task.holdNext = true;
+    saveTask(task);
+
+    await stepTask("PROJ-1", deps);
+    task = loadTask("PROJ-1");
+    const mergeApproval = task.pendingApprovals.find(
+      (a) => a.kind === "merge" && a.status === "pending",
+    );
+    assert.ok(mergeApproval, "holdNext must not block merge proposals");
+
+    await acceptApproval("PROJ-1", mergeApproval.id, deps);
+    assert.equal(deps.bitbucket.status(pr.id).merged, true);
+    assert.equal(loadTask("PROJ-1").phase, "merged");
+  });
 });

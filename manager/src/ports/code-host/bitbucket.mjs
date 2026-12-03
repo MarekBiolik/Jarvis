@@ -97,6 +97,7 @@ export function createBitbucketCodeHost({
       })),
       approved,
       merged: pr.state === "MERGED",
+      url: pr.links?.html?.href ?? null,
       reviewers: [],
     };
   }

@@ -110,6 +110,7 @@ export function createGitHubCodeHost({
       })),
       approved,
       merged: Boolean(pr.merged_at) || pr.state === "closed" && pr.merged,
+      url: pr.html_url ?? null,
       reviewers: [],
     };
   }

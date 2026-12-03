@@ -7,7 +7,7 @@
     bgTop: '#0b1020', bgBot: '#171d33', text: '#e8ecf4', muted: '#7a8496',
     face: '#101526', shadow: '#050710', gray: '#6b7280', white: '#ffffff',
     keyboard: '#3a445c',
-    idle: '#34d048', working: '#ff7a18', waiting: '#ffd400', error: '#ff3d9a',
+    idle: '#34d048', working: '#ff7a18', waiting: '#ffd400', error: '#ff3b3b', hold: '#3b9cff',
     claude: '#d97757', claudeShade: '#a85036',
     copilot: '#7c6cf0', copilotShade: '#5244c0',
     grok: '#c9d1dc', grokShade: '#8a93a0',
@@ -15,10 +15,10 @@
   };
 
   function stateColor(st) {
-    return ({ idle: C.idle, working: C.working, waiting: C.waiting, error: C.error }[st]) || C.muted;
+    return ({ idle: C.idle, working: C.working, waiting: C.waiting, error: C.error, hold: C.hold }[st]) || C.muted;
   }
   function stateLabel(st) {
-    return ({ idle: 'IDLE', working: 'WORKING', waiting: 'WAITING', error: 'ERROR', offline: 'OFFLINE' }[st]) || 'OFFLINE';
+    return ({ idle: 'IDLE', working: 'WORKING', waiting: 'WAITING', error: 'ERROR', hold: 'HOLD', offline: 'OFFLINE' }[st]) || 'OFFLINE';
   }
   function kindColors(kind) {
     if (kind === 'claude') return [C.claude, C.claudeShade];
@@ -244,6 +244,8 @@
       if (st === 'waiting') {
         const on = (t % 800) < 400;
         if (!on) body = mix(acc, C.shadow, 170);
+      } else if (st === 'hold') {
+        body = mix(acc, C.shadow, (40 + 40 * Math.sin(ph * TWO_PI / 3.2)) | 0);
       }
       shade = mix(body, C.shadow, 90);
     }
@@ -254,6 +256,7 @@
     else if (st === 'working') bob = -1.6 * Math.abs(Math.sin(ph * TWO_PI / 0.5));
     else if (st === 'waiting') lift = 0; /* stand still; only the waving arm moves */
     else if (st === 'error') ox = (t % 3000) < 700 ? 2.5 * Math.sin(ph * TWO_PI * 11) : 0;
+    else if (st === 'hold') bob = 0.6 * Math.sin(ph * TWO_PI / 3.2);
     else bob = 0.8 * Math.sin(ph * TWO_PI / 4.0);
 
     const ub = lift + bob;
@@ -273,6 +276,7 @@
     if (st === 'working') pulse = (t % 300) < 150 ? 0 : 160;
     else if (st === 'waiting') pulse = (t % 800) < 400 ? 0 : 200;
     else if (st === 'offline') pulse = 200;
+    else if (st === 'hold') pulse = (110 + 80 * Math.sin(ph * TWO_PI / 3.2)) | 0;
     else pulse = (90 + 90 * Math.sin(ph * TWO_PI / 2.0)) | 0;
 
     if (kind === 'claude' || kind === 'copilot' || kind === 'grok') {
@@ -309,6 +313,8 @@
       aL = -130 + sw; aR = -50 - sw;
     } else if (st === 'offline') {
       aL = 95; aR = 85;
+    } else if (st === 'hold') {
+      aL = 55; aR = 125;
     }
     const armLen = 22, armT = 7, handR = 5;
     for (const side of [-1, 1]) {
@@ -330,6 +336,7 @@
     if (st === 'working') ant = (t % 400) < 200 ? acc : mix(acc, C.white, 120);
     else if (st === 'waiting') ant = (t % 800) < 400 ? acc : mix(acc, shade, 200);
     else if (st === 'offline') ant = C.gray;
+    else if (st === 'hold') ant = mix(acc, shade, (100 + 100 * Math.sin(ph * TWO_PI / 3.2)) | 0);
 
     if (kind === 'copilot') {
       for (const side of [-1, 1]) {
@@ -363,6 +370,10 @@
       if (t % 2500 < 120) eh = 2;
     } else if (st === 'offline') {
       ew = 9; eh = 2; ey += 2;
+    } else if (st === 'hold') {
+      ew = 9; eh = 7; ey -= 1;
+      look = 1.5 * Math.sin(ph * TWO_PI / 6.0);
+      if (t % 4200 < 160) eh = 2;
     }
 
     for (const side of [-1, 1]) {
@@ -412,6 +423,12 @@
       drawBubble(f, 40, 10, 30, 22, 26, 30, acc, '?', C.face);
     } else if (st === 'error') {
       drawBubble(f, 40, 10, 26, 20, 26, 30, acc, '!', C.face);
+    } else if (st === 'hold') {
+      const fy = 12 + 1.5 * Math.sin(ph * TWO_PI / 3.2);
+      const pc = mix(acc, C.bgTop, (60 + 60 * Math.sin(ph * TWO_PI / 3.2)) | 0);
+      f.ring(40, fy, 11, 8.6, pc);
+      f.rrect(35, fy - 5, 3.5, 10, 1, pc);
+      f.rrect(41.5, fy - 5, 3.5, 10, 1, pc);
     } else if (st === 'offline') {
       for (let i = 0; i < 3; i++) {
         const p = ((ph / 3 + i / 3) % 1);
@@ -421,11 +438,6 @@
       }
     }
   }
-
-  /* Draw at Waveshare-ish resolution, then nearest-neighbour upscale — same chunky look as the LCD. */
-  const LCD_W = 172;
-  const LCD_H = 320;
-  let lcdCanvas = null;
 
   function safeText(s, maxLen) {
     const raw = String(s || '').toUpperCase();
@@ -446,81 +458,43 @@
     return 'FOR ' + ((sec / 86400) | 0) + 'D';
   }
 
-  function paintCard(canvas, agent, t) {
-    if (!lcdCanvas) lcdCanvas = document.createElement('canvas');
-    lcdCanvas.width = LCD_W;
-    lcdCanvas.height = LCD_H;
-    const lctx = lcdCanvas.getContext('2d');
-    lctx.imageSmoothingEnabled = false;
-
-    const st = agent.state || 'offline';
-    const kind = agent.kind || 'other';
-    let acc = stateColor(st);
-    if (st === 'offline') acc = C.muted;
-
-    /* Kanban column tint — lighter wash than the column so the card still reads as a panel. */
-    const tint = agent.column_tint || null;
-    const bg0 = tint ? mix(C.bgTop, tint, 28) : C.bgTop;
-    const bg1 = tint ? mix(C.bgBot, tint, 38) : C.bgBot;
-    const g = lctx.createLinearGradient(0, 0, 0, LCD_H);
-    g.addColorStop(0, bg0);
-    g.addColorStop(1, bg1);
-    lctx.fillStyle = g;
-    lctx.fillRect(0, 0, LCD_W, LCD_H);
-
-    /* Same portrait stack as draw_normal on the LCD: kind + name, figure, state, detail, age. */
-    const nameScale = 3;
-    const hdrH = 14 + 7 * nameScale + 8;
-    const big = 3;
-    const labelH = 7 * big;
-    const lineH = 7;
-    const gap = 6;
-    const infoH = labelH + gap + lineH + 12 + lineH + 10;
-    const figAreaH = LCD_H - hdrH - infoH;
-    const k = Math.min(LCD_W / 120, (figAreaH - 6) / 142);
-    const cx = LCD_W / 2;
-    const top = hdrH + (figAreaH - 142 * k) / 2 + 2;
-
-    const kindLabel = safeText(kind, 10);
-    if (kindLabel) drawText(lctx, 4, 4, kindLabel, 1, mix(acc, C.muted, 40));
-    /* Kanban: panel title is the task id (Task-1), not the agent slot name. */
-    const name = safeText(agent.task || agent.name || agent.id || 'TASK', 12);
-    drawTextCentered(lctx, LCD_W / 2, 14, name, nameScale, C.text);
-    lctx.fillStyle = mix(bg0, acc, 140);
-    lctx.fillRect(8, hdrH - 4, LCD_W - 16, 1);
-
-    drawRobot(lctx, kind, st, t, k, cx, top);
-
-    let lc = acc;
-    if (st === 'waiting' && (t % 1000) >= 700) lc = mix(lc, C.bgBot, 150);
-    const infoY = hdrH + figAreaH;
-    drawTextCentered(lctx, LCD_W / 2, infoY, stateLabel(st), big, lc);
-
-    let y = infoY + labelH + gap;
-    const detail = safeText(agent.detail, 22);
-    if (detail) {
-      drawTextCentered(lctx, LCD_W / 2, y, detail, 1, C.text);
-    }
-    y += 12;
-    const since = Number(agent.since);
-    const ageS = Number.isFinite(since) ? Math.max(0, ((Date.now() / 1000) - since) | 0) : 0;
-    drawTextCentered(lctx, LCD_W / 2, y, formatAge(ageS), 1, C.muted);
-
-    /* Upscale to the card canvas. */
-    const cssW = canvas.clientWidth || LCD_W;
-    const cssH = canvas.clientHeight || LCD_H;
+  function paintAgent(canvas, agent, t) {
+    const cssW = canvas.clientWidth || 200;
+    const cssH = canvas.clientHeight || 190;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const W = Math.round(cssW * dpr), H = Math.round(cssH * dpr);
-    if (canvas.width !== W || canvas.height !== H) {
-      canvas.width = W;
-      canvas.height = H;
+    const width = Math.round(cssW * dpr);
+    const height = Math.round(cssH * dpr);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
+
     const ctx = canvas.getContext('2d');
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, W, H);
-    ctx.drawImage(lcdCanvas, 0, 0, W, H);
+    ctx.clearRect(0, 0, cssW, cssH);
+    const k = Math.min(cssW / 120, cssH / 142);
+    const top = (cssH - 142 * k) / 2;
+    drawRobot(ctx, agent.kind || 'other', agent.state || 'idle', t, k, cssW / 2, top);
   }
 
-  global.AgentRobot = { paintCard, stateLabel, stateColor, C };
+  function paintStatus(canvas, agent, t) {
+    const ctx = canvas.getContext('2d');
+    const st = agent.state || 'idle';
+    let color = stateColor(st);
+    if (st === 'waiting' && (t % 1000) >= 700) color = mix(color, C.bgBot, 150);
+    if (st === 'hold') color = mix(color, C.bgBot, (50 + 50 * Math.sin(t / 1000 * TWO_PI / 3.2)) | 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawTextCentered(ctx, canvas.width / 2, 0, stateLabel(st), 3, color);
+  }
+
+  function paintProject(canvas, value, state) {
+    const label = String(value || '').toUpperCase();
+    canvas.width = textWidth(label, 1);
+    canvas.height = 7;
+    const ctx = canvas.getContext('2d');
+    drawText(ctx, 0, 0, label, 1, mix(stateColor(state), C.muted, 40));
+  }
+
+  global.AgentRobot = { paintAgent, paintStatus, paintProject, stateLabel, stateColor, C };
 })(window);

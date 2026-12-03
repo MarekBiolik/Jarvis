@@ -26,6 +26,8 @@ const QUEUE_COLLAPSED_KEY = "jarvis.taskQueue.collapsed";
 
 let selected = null;
 let model = { columns: {}, approvals: [] };
+/** Observer-shaped board payload from /api/subtasks */
+let boardModel = { columns: [], cards: [] };
 let showDebug = false;
 const status = document.getElementById("status");
 const queueEl = document.getElementById("task-queue");
@@ -51,7 +53,7 @@ function approvalsFor(key) {
 }
 
 function hudState(task) {
-  if (!task) return "hold";
+  if (!task) return "idle";
   if (task.fault || task.session?.status === "error") return "error";
   if ((task.pendingApprovals ?? []).length > 0 || task.blocked === "approval") return "waiting";
   if (
@@ -61,7 +63,8 @@ function hudState(task) {
   ) {
     return "working";
   }
-  return "hold";
+  if (task.holdNext || task.blocked === "held") return "paused";
+  return "idle";
 }
 
 function fifo(a, b) {
@@ -76,8 +79,11 @@ function attentionList(list) {
     { title: "Working", pick: (task) => task.phase !== "merged" && hudState(task) === "working" },
     {
       title: "Hold",
-      pick: (task) =>
-        task.phase !== "merged" && (hudState(task) === "hold" || hudState(task) === "error"),
+      pick: (task) => {
+        if (task.phase === "merged") return false;
+        const hud = hudState(task);
+        return hud === "idle" || hud === "paused" || hud === "error";
+      },
     },
     { title: "Merged", pick: (task) => task.phase === "merged" },
   ];
@@ -91,13 +97,26 @@ function attentionList(list) {
       });
       const buttons = group.length
         ? group
-            .map(
-              (task) => `
-          <button type="button" class="${task.key === selected ? "on" : ""}" data-key="${escapeHtml(task.key)}">
-            ${escapeHtml(task.key)} ${escapeHtml(task.title)}
-            <span>${escapeHtml(task.phase === "merged" ? "merged" : hudState(task))}${task.phase && task.phase !== "merged" ? ` · ${task.phase}` : ""}</span>
-          </button>`,
-            )
+            .map((task) => {
+              const paused = Boolean(task.holdNext || task.blocked === "held");
+              const hud = hudState(task);
+              const stateLabel =
+                task.phase === "merged"
+                  ? "merged"
+                  : `${hud === "paused" ? "paused" : hud}${task.phase ? ` · ${task.phase}` : ""}`;
+              return `
+          <div class="task-row ${task.key === selected ? "on" : ""} ${paused ? "paused" : ""}">
+            <button type="button" class="task-pick ${task.key === selected ? "on" : ""}" data-key="${escapeHtml(task.key)}">
+              ${escapeHtml(task.key)} ${escapeHtml(task.title)}
+              <span>${escapeHtml(stateLabel)}${paused ? " · paused" : ""}</span>
+            </button>
+            ${
+              task.phase === "merged"
+                ? ""
+                : `<button type="button" class="task-pause ${paused ? "on" : ""}" data-hold-task="${escapeHtml(task.key)}" title="${paused ? "Resume this task" : "Pause further work on this task"}" aria-pressed="${paused ? "true" : "false"}">${paused ? "▶" : "⏸"}</button>`
+            }
+          </div>`;
+            })
             .join("")
         : `<p class="sub">empty</p>`;
       return `<h3>${bucket.title}</h3>${buttons}`;
@@ -242,7 +261,7 @@ function render() {
   if (!list.some((task) => task.key === selected)) selected = pickDefault(list);
   renderQueue(list);
   renderChat(list);
-  updateBoard(list, hudState, selected);
+  updateBoard(boardModel, selected);
 }
 
 async function api(pathname, { method = "GET", body } = {}) {
@@ -258,16 +277,24 @@ async function api(pathname, { method = "GET", body } = {}) {
 
 async function refresh() {
   try {
-    const data = await api("/api/pipeline");
+    const [data, board] = await Promise.all([
+      api("/api/pipeline"),
+      api("/api/subtasks").catch(() => ({ columns: [], cards: [] })),
+    ]);
     model = {
       columns: data.columns ?? {},
       approvals: data.approvals ?? [],
     };
-    const count = tasks().length;
-    if (status) status.textContent = `Ledger · ${count} active · ${data.generatedAt ?? ""}`;
+    boardModel = {
+      columns: board.columns ?? [],
+      cards: board.cards ?? [],
+    };
     render();
   } catch (err) {
-    if (status) status.textContent = `Pipeline error: ${err.message}`;
+    if (status) {
+      status.hidden = false;
+      status.textContent = `Pipeline error: ${err.message}`;
+    }
   }
 }
 
@@ -276,12 +303,26 @@ async function decide(key, id, accept) {
     ? `/api/approvals/${encodeURIComponent(key)}/${encodeURIComponent(id)}/accept`
     : `/api/approvals/${encodeURIComponent(key)}/${encodeURIComponent(id)}/reject`;
   await api(path, { method: "POST", body: {} });
-  if (status) status.textContent = accept ? "Accepted" : "Rejected";
   await refresh();
 }
 
 queueToggle?.addEventListener("click", () => {
   setQueueCollapsed(!queueEl.classList.contains("collapsed"));
+});
+
+window.addEventListener("jarvis:hold-task", async (event) => {
+  const key = event.detail?.key;
+  if (!key) return;
+  const holdNext = Boolean(event.detail?.holdNext);
+  try {
+    await api(`/api/tasks/${encodeURIComponent(key)}/hold`, {
+      method: "POST",
+      body: { holdNext },
+    });
+    await refresh();
+  } catch (err) {
+    if (status) status.textContent = err.message;
+  }
 });
 
 window.addEventListener("jarvis:select-task", (event) => {
@@ -316,6 +357,23 @@ document.body.addEventListener("click", async (event) => {
   if (event.target.closest("[data-toggle-debug]")) {
     showDebug = !showDebug;
     render();
+    return;
+  }
+  const holdTask = event.target.closest("[data-hold-task]");
+  if (holdTask?.dataset.holdTask) {
+    event.preventDefault();
+    event.stopPropagation();
+    const key = holdTask.dataset.holdTask;
+    try {
+      const current = tasks().find((task) => task.key === key);
+      await api(`/api/tasks/${encodeURIComponent(key)}/hold`, {
+        method: "POST",
+        body: { holdNext: !current?.holdNext },
+      });
+      await refresh();
+    } catch (err) {
+      if (status) status.textContent = err.message;
+    }
     return;
   }
   const accept = event.target.closest("[data-accept]");
@@ -396,6 +454,9 @@ document.body.addEventListener("click", async (event) => {
 });
 
 applyQueueCollapsed(isQueueCollapsed());
-if (status) status.textContent = "Loading ledger…";
+if (status) {
+  status.hidden = true;
+  status.textContent = "";
+}
 refresh();
 setInterval(refresh, 8000);

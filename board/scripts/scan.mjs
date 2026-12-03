@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadSources, setupSources, settingsExist } from './lib/sources.mjs';
+import { loadSources, setupSources, settingsExist, JARVIS_ROOT } from './lib/sources.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -119,14 +119,14 @@ function ensureHub({ id, label, color, desc, file }) {
 
 const t0 = Date.now();
 
-const coreFile = sources.core.file;
+const coreFile = path.join(JARVIS_ROOT, 'README.md');
 const coreText = fs.existsSync(coreFile) ? readText(coreFile) : '# Jarvis\n\nSkills and rules by app.';
 const coreStat = fs.existsSync(coreFile) ? fs.statSync(coreFile) : null;
 addNode({
   id: 'core',
-  label: sources.core.label || 'Jarvis',
+  label: 'Jarvis',
   type: 'core',
-  file: coreFile && fs.existsSync(coreFile) ? relDisplay(coreFile) : undefined,
+  file: fs.existsSync(coreFile) ? relDisplay(coreFile) : undefined,
   body: bodyFor(coreText),
   desc: 'One wedge per app — color is where',
   size: coreText.length,

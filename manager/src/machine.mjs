@@ -617,6 +617,14 @@ export async function stepTask(key, deps) {
   }
 
   // --- decide next work ---
+  // holdNext blocks launchSession only (merge / CI / approvals still run).
+  const holdLaunch = () => {
+    if (!task.holdNext) return false;
+    task.blocked = "held";
+    log.push({ type: "held" });
+    return true;
+  };
+
   if (task.phase === "open") {
     if (!task.plan) {
       // Human reply with existing open agent → resume instead of new launch
@@ -631,16 +639,18 @@ export async function stepTask(key, deps) {
           }
         }
       } else if (!alreadyAttempted(task, "open")) {
-        const launched = await launchSession(task, "open", { session, reposConfig, jira });
-        if (launched?.deferred) log.push({ type: "deferred", phase: "open" });
-        else if (launched) {
-          log.push({ type: "session", phase: "open", id: launched.run.id });
-          if (launched.run.status === "finished") {
-            const ingested = ingestOpenArtifacts(task);
-            if (ingested) log.push({ type: "ingest", result: ingested });
-            if (!ingested && !task.pendingApprovals.some((a) => a.status === "pending")) {
-              task.blocked = "no_artifact";
-              log.push({ type: "no_artifact", phase: "open" });
+        if (!holdLaunch()) {
+          const launched = await launchSession(task, "open", { session, reposConfig, jira });
+          if (launched?.deferred) log.push({ type: "deferred", phase: "open" });
+          else if (launched) {
+            log.push({ type: "session", phase: "open", id: launched.run.id });
+            if (launched.run.status === "finished") {
+              const ingested = ingestOpenArtifacts(task);
+              if (ingested) log.push({ type: "ingest", result: ingested });
+              if (!ingested && !task.pendingApprovals.some((a) => a.status === "pending")) {
+                task.blocked = "no_artifact";
+                log.push({ type: "no_artifact", phase: "open" });
+              }
             }
           }
         }
@@ -656,32 +666,34 @@ export async function stepTask(key, deps) {
       !alreadyAttempted(task, "implement", next.id) &&
       !exists(path.join(taskDir(task.key), implementArtifactName(next.id)))
     ) {
-      const subBranches = (task.branches ?? []).filter((b) => b.subtaskId === next.id);
-      const launched = await launchSession(task, "implement", {
-        session,
-        reposConfig,
-        jira,
-        extra: {
-          subtaskId: next.id,
-          reason: next.id,
-          branches: subBranches.length ? subBranches : task.branches,
-        },
-      });
-      if (launched?.deferred) {
-        log.push({ type: "deferred", phase: "implement", subtaskId: next.id });
-      } else if (launched) {
-        log.push({
-          type: "session",
-          phase: "implement",
-          id: launched.run.id,
-          subtaskId: next.id,
+      if (!holdLaunch()) {
+        const subBranches = (task.branches ?? []).filter((b) => b.subtaskId === next.id);
+        const launched = await launchSession(task, "implement", {
+          session,
+          reposConfig,
+          jira,
+          extra: {
+            subtaskId: next.id,
+            reason: next.id,
+            branches: subBranches.length ? subBranches : task.branches,
+          },
         });
-        if (launched.run.status === "finished") {
-          const ingested = await ingestImplementArtifacts(task, codeHost);
-          if (ingested) log.push({ type: "ingest", result: ingested });
-          if (!ingested) {
-            task.blocked = "no_artifact";
-            log.push({ type: "no_artifact", phase: "implement", subtaskId: next.id });
+        if (launched?.deferred) {
+          log.push({ type: "deferred", phase: "implement", subtaskId: next.id });
+        } else if (launched) {
+          log.push({
+            type: "session",
+            phase: "implement",
+            id: launched.run.id,
+            subtaskId: next.id,
+          });
+          if (launched.run.status === "finished") {
+            const ingested = await ingestImplementArtifacts(task, codeHost);
+            if (ingested) log.push({ type: "ingest", result: ingested });
+            if (!ingested) {
+              task.blocked = "no_artifact";
+              log.push({ type: "no_artifact", phase: "implement", subtaskId: next.id });
+            }
           }
         }
       }
@@ -713,7 +725,7 @@ export async function stepTask(key, deps) {
     }
 
     if (anyCiRed(task.prs)) {
-      if (!alreadyAttempted(task, task.phase, "ci_red")) {
+      if (!alreadyAttempted(task, task.phase, "ci_red") && !holdLaunch()) {
         const launched = await launchSession(task, task.phase, {
           session,
           reposConfig,
@@ -743,10 +755,10 @@ export async function stepTask(key, deps) {
       return { key, phase: task.phase, blocked: task.blocked, log };
     }
 
-    task.blocked = null;
+    if (!task.holdNext) task.blocked = null;
 
     if (task.phase === "verify") {
-      if (!alreadyAttempted(task, "verify")) {
+      if (!alreadyAttempted(task, "verify") && !holdLaunch()) {
         const launched = await launchSession(task, "verify", { session, reposConfig, jira });
         if (launched?.deferred) log.push({ type: "deferred", phase: "verify" });
         else if (launched) {
@@ -771,7 +783,7 @@ export async function stepTask(key, deps) {
       );
 
       if (unanswered.length > 0) {
-        if (!alreadyAttempted(task, "maintain", "review_comments")) {
+        if (!alreadyAttempted(task, "maintain", "review_comments") && !holdLaunch()) {
           const launched = await launchSession(task, "maintain", {
             session,
             reposConfig,

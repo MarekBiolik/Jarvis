@@ -103,6 +103,8 @@ h1 b { font-weight: 600; letter-spacing: 0.12em; color: #fff; }
 
 /* Embedded in the Jarvis shell — parent owns brand / Menu / Run|Orbit. */
 html.embed .brand-col { display: none; }
+html.embed #settings-gear { display: none; }
+html.embed .zoom .zoom-sep:last-of-type { display: none; }
 html.embed body { background: var(--bg); }
 /* Shell owns the visible cold-start; keep the map warm underneath. */
 html.embed .boot { display: none !important; }
@@ -163,12 +165,21 @@ html.embed body.panel-open .deck { left: 18px; width: auto; }
 
 /* ---------- zoom ---------- */
 .zoom { right: 22px; bottom: 20px; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 2px); background: var(--bg); transition: right 0.5s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.8s; }
+.settings-pop {
+  position: fixed; right: 22px; bottom: 72px; z-index: 8; width: min(420px, calc(100vw - 32px));
+  max-height: min(70vh, 640px); overflow: auto; padding: 12px 14px 14px;
+  background: var(--panel-strong); border: 1px solid var(--line); border-radius: 12px;
+}
+.settings-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font: 600 15px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+.settings-pop-head button { border: 0; background: transparent; color: var(--muted); font-size: 18px; cursor: pointer; }
+.orbit-settings-form-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+body.panel-open .settings-pop,
+body.panel-open .zoom { right: calc(var(--panel-w) + 44px); }
 .zoom .pill { height: 30px; min-width: 34px; padding: 0 10px; border-color: transparent; background: none; font-size: 14px; }
 .zoom .pill.icon { width: 30px; min-width: 30px; padding: 0; }
 .zoom .pill.icon svg { width: 15px; height: 15px; }
 .zoom .pill.on { color: #fff; background: rgba(255, 255, 255, 0.1); }
 .zoom-sep { width: 1px; align-self: stretch; margin: 3px 4px; background: var(--line); flex: none; }
-body.panel-open .zoom { right: calc(var(--panel-w) + 44px); }
 
 /* ---------- menu drawer ---------- */
 .drawer {
@@ -445,6 +456,150 @@ body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: 
 .modal .eyebrow { font-family: var(--mono); }
 .modal .signature { margin-top: 24px; font-size: 11px; }
 .modal .close { top: 18px; right: 18px; }
+.orbit-arch-title { margin-top: 4px; font-size: 22px; }
+.orbit-settings-rule {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 8px 0 22px;
+}
+.orbit-settings { margin: 0 0 8px; }
+.orbit-settings-grid { display: grid; gap: 18px; margin-bottom: 14px; }
+.orbit-settings-block h3 {
+  margin: 0 0 8px;
+  font: 600 11px var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.orbit-settings-hint {
+  margin: 0 0 12px;
+  font: 400 13px/1.45 var(--ui);
+  color: var(--muted);
+}
+.orbit-settings-hint code { font: 12px var(--mono); color: var(--amber); }
+.orbit-settings-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+.orbit-settings-toggles label,
+.orbit-settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 13px var(--ui);
+  color: var(--text);
+}
+.orbit-settings-toggles input,
+.orbit-settings-toggle input { accent-color: var(--accent); }
+.orbit-settings-projects { display: grid; gap: 10px; }
+.orbit-settings-project {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.orbit-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.orbit-settings-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.orbit-settings-path {
+  margin: 4px 0 0;
+  font: 400 12px/1.4 var(--mono);
+  color: var(--muted);
+  word-break: break-all;
+}
+.orbit-settings-actions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+  align-items: flex-start;
+}
+.orbit-settings-icon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.orbit-settings-icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.orbit-settings-icon[data-implement] svg { fill: currentColor; stroke: none; }
+.orbit-settings-icon.on {
+  color: var(--accent);
+  border-color: rgba(89, 206, 248, 0.45);
+  background: rgba(89, 206, 248, 0.08);
+}
+.orbit-settings-form button,
+.orbit-settings-primary {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font: 500 12px var(--ui);
+  cursor: pointer;
+}
+.orbit-settings-primary {
+  border-color: rgba(89, 206, 248, 0.45);
+  color: var(--accent);
+  background: rgba(89, 206, 248, 0.08);
+}
+.orbit-settings-primary:disabled { opacity: 0.4; cursor: default; }
+.orbit-settings-form { display: grid; gap: 10px; margin-top: 12px; }
+.orbit-settings-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.orbit-settings-fields label {
+  display: grid;
+  gap: 4px;
+  font: 500 10px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.orbit-settings-fields input[type="text"],
+.orbit-settings-fields input[type="color"] {
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  padding: 0 10px;
+  font: 400 13px var(--ui);
+}
+.orbit-settings-fields input[type="color"] { padding: 4px; width: 100%; }
+.orbit-settings-empty {
+  margin: 0;
+  font: 400 13px/1.45 var(--ui);
+  color: var(--muted);
+}
 
 /* ---------- boot ---------- */
 .boot {

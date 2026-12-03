@@ -1,12 +1,12 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { createDeps } from "./deps.mjs";
+import { createDeps, refreshDeps } from "./deps.mjs";
 import { PACKAGE_ROOT } from "./paths.mjs";
 import { intakeEvent } from "./intake.mjs";
-import { boardPayload } from "./board.mjs";
+import { boardPayload, subtasksPayload } from "./board.mjs";
 import { pipelinePayload } from "./pipeline.mjs";
-import { listTasks, loadTask } from "./ledger.mjs";
+import { listTasks, loadTask, saveTask, hasRunningRun } from "./ledger.mjs";
 import {
   acceptApproval,
   rejectApproval,
@@ -17,6 +17,12 @@ import { runTick } from "./tick.mjs";
 import { postTaskMessage } from "./messages.mjs";
 import { loadReposConfig } from "./git/branches.mjs";
 import { usagePayload, usageSummary } from "./usage.mjs";
+import {
+  loadSettingsFile,
+  saveSettingsFile,
+  normalizeSettings,
+} from "./settings.mjs";
+import { rebuildOrbitMap } from "./orbit-build.mjs";
 
 const PORT = Number(process.env.JARVIS_MANAGER_PORT ?? 5211);
 const UI_ROOT = path.join(PACKAGE_ROOT, "ui");
@@ -87,15 +93,46 @@ export function createServer(deps = createDeps()) {
       if (req.method === "OPTIONS") {
         res.writeHead(204, {
           "access-control-allow-origin": "*",
-          "access-control-allow-methods": "GET,POST,OPTIONS",
+          "access-control-allow-methods": "GET,POST,PUT,OPTIONS",
           "access-control-allow-headers": "content-type",
         });
         res.end();
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/settings") {
+        send(res, 200, { settings: loadSettingsFile() });
+        return;
+      }
+
+      if (req.method === "PUT" && url.pathname === "/api/settings") {
+        const body = (await readBody(req)) ?? {};
+        const incoming = body.settings ?? body;
+        const settings = saveSettingsFile(normalizeSettings(incoming));
+        refreshDeps(deps);
+        let rebuilt = false;
+        let rebuildError = null;
+        try {
+          await rebuildOrbitMap();
+          rebuilt = true;
+        } catch (err) {
+          rebuildError = err?.message || String(err);
+        }
+        send(res, 200, {
+          settings,
+          rebuilt,
+          ...(rebuildError ? { rebuildError } : {}),
+        });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/board") {
         send(res, 200, boardPayload());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/subtasks") {
+        send(res, 200, subtasksPayload());
         return;
       }
 
@@ -160,6 +197,7 @@ export function createServer(deps = createDeps()) {
         const body = await readBody(req);
         const result = intakeEvent(body, {
           issueTracker: deps.issueTracker ?? deps.jira,
+          reposConfig: deps.reposConfig,
         });
         if (body?.step) {
           const stepped = await stepTask(body.key, deps);
@@ -167,6 +205,24 @@ export function createServer(deps = createDeps()) {
           return;
         }
         send(res, 200, result);
+        return;
+      }
+
+      const holdMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/hold$/);
+      if (req.method === "POST" && holdMatch) {
+        const key = decodeURIComponent(holdMatch[1]);
+        const task = loadTask(key);
+        if (!task) {
+          send(res, 404, { error: "not_found" });
+          return;
+        }
+        const body = (await readBody(req)) ?? {};
+        const holdNext = body.holdNext !== undefined ? Boolean(body.holdNext) : !task.holdNext;
+        task.holdNext = holdNext;
+        if (!holdNext && task.blocked === "held") task.blocked = null;
+        if (holdNext && !hasRunningRun(task)) task.blocked = "held";
+        saveTask(task);
+        send(res, 200, { ok: true, task });
         return;
       }
 
@@ -291,10 +347,21 @@ export function createServer(deps = createDeps()) {
           url.pathname === "/board.js" ||
           url.pathname === "/robot.js" ||
           url.pathname === "/sessions.css" ||
-          url.pathname === "/sessions.js")
+          url.pathname === "/sessions.js" ||
+          url.pathname === "/run-settings.js")
       ) {
         const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
         serveFile(res, UI_ROOT, rel);
+        return;
+      }
+
+      // Old /settings URL — gear lives in Orbit (projects) and Run (projects + scans).
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/settings" || url.pathname === "/settings.html")
+      ) {
+        res.writeHead(302, { location: "/orbit/?system=1" });
+        res.end();
         return;
       }
 
