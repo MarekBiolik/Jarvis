@@ -20,7 +20,6 @@ import { exists } from "./fsutil.mjs";
 import {
   clearRunStatus,
   readRunStatus,
-  appendTranscript,
 } from "./pipeline.mjs";
 import {
   applyCursorAgentCost,
@@ -235,7 +234,7 @@ async function resumeOpenSession(task, { session, issueTracker, jira, reposConfi
   const message =
     task.humanReply ||
     "Human provided a follow-up. Continue the open analysis with this new information.";
-  appendTranscript(task.key, { role: "you", text: message });
+  // Chat already appends "you"; tracker intake appends before setting humanReply.
 
   const cwd = ensureScratch(task.key);
   const result = await session.resume({
@@ -247,6 +246,7 @@ async function resumeOpenSession(task, { session, issueTracker, jira, reposConfi
       buildIssueContext(task, tracker),
     ].join("\n"),
     cwd,
+    extra: { phase: "open" },
   });
 
   task.humanReply = null;

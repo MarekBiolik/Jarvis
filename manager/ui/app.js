@@ -21,6 +21,8 @@ const HUD_TONE = {
 
 let selected = null;
 let model = { columns: {}, approvals: [] };
+let showDebug = false;
+let showUsage = false;
 const status = document.getElementById("status");
 
 function escapeHtml(value) {
@@ -117,7 +119,14 @@ function formatCosts(costs) {
 
 function usageBlock(task) {
   const usage = task?.usage;
-  if (!usage) return `<p class="sub">No usage recorded yet.</p>`;
+  if (!usage) {
+    return `
+    <div class="usage">
+      <p class="kicker">Usage</p>
+      <p class="sub">No usage recorded yet.</p>
+    </div>`;
+  }
+  const summary = `Total ${escapeHtml(usage.tokens?.totalTokens ?? 0)} tokens · ${escapeHtml(formatCosts(usage.costs))}`;
   const rows = [];
   for (const phase of usage.byPhase ?? []) {
     rows.push({
@@ -128,13 +137,13 @@ function usageBlock(task) {
       costs: phase.costs,
     });
   }
-  for (const model of usage.byModel ?? []) {
+  for (const rowModel of usage.byModel ?? []) {
     rows.push({
       phase: "—",
       subtask: "—",
-      model: `${model.provider ?? ""}/${model.modelId}`,
-      tokens: model.totalTokens,
-      costs: model.costs,
+      model: `${rowModel.provider ?? ""}/${rowModel.modelId}`,
+      tokens: rowModel.totalTokens,
+      costs: rowModel.costs,
     });
   }
   for (const sub of usage.bySubtask ?? []) {
@@ -164,7 +173,7 @@ function usageBlock(task) {
   return `
     <div class="usage">
       <p class="kicker">Usage</p>
-      <p class="mono">Total ${escapeHtml(usage.tokens?.totalTokens ?? 0)} tokens · ${escapeHtml(formatCosts(usage.costs))}</p>
+      <p class="mono">${summary}</p>
       <table class="usage-table">
         <thead>
           <tr><th>Phase</th><th>Subtask</th><th>Model</th><th>Tokens</th><th>Cost</th></tr>
@@ -175,7 +184,7 @@ function usageBlock(task) {
 }
 
 function simulationBlock(task) {
-  if (!task) return "";
+  if (!task || !showDebug) return "";
   const prs = task.prs ?? [];
   const prButtons = prs
     .map(
@@ -195,7 +204,7 @@ function simulationBlock(task) {
     .join("");
   return `
     <div class="sim">
-      <p class="kicker">Simulation</p>
+      <p class="kicker">Debug · Simulation</p>
       ${prButtons || `<p class="sub">No PRs yet — CI controls appear after implement.</p>`}
       <div class="actions">
         <button type="button" data-mock-jira="${escapeHtml(task.key)}">Tracker reply</button>
@@ -239,15 +248,19 @@ function renderChat(list) {
           <p>${current ? escapeHtml(current.title) : "No active tasks in the ledger"}</p>
           ${agentLine}
           ${deferred}
+          <div class="chat-tools actions">
+            <button type="button" data-toggle-usage class="${showUsage ? "on" : ""}">Usage</button>
+            <button type="button" data-toggle-debug class="${showDebug ? "on" : ""}">Debug</button>
+          </div>
         </header>
         <div class="thread">${threadHtml(current)}</div>
         ${decision ? `<div class="chat-decide">${decision}</div>` : ""}
-        ${current ? usageBlock(current) : ""}
-        ${simulationBlock(current)}
         <form class="chat-form" data-chat="${current ? escapeHtml(current.key) : ""}">
           <input name="text" placeholder="Message the session…" autocomplete="off" ${current ? "" : "disabled"}>
           <button type="submit" ${current ? "" : "disabled"}>Send</button>
         </form>
+        ${current && showUsage ? usageBlock(current) : ""}
+        ${simulationBlock(current)}
       </section>
     </div>`;
   const box = document.querySelector("#view-chat .thread");
@@ -323,6 +336,16 @@ document.body.addEventListener("submit", async (event) => {
 });
 
 document.body.addEventListener("click", async (event) => {
+  if (event.target.closest("[data-toggle-usage]")) {
+    showUsage = !showUsage;
+    render();
+    return;
+  }
+  if (event.target.closest("[data-toggle-debug]")) {
+    showDebug = !showDebug;
+    render();
+    return;
+  }
   const accept = event.target.closest("[data-accept]");
   if (accept) {
     await decide(accept.dataset.accept, accept.dataset.id, true);

@@ -208,13 +208,73 @@ describe("pipeline loop", () => {
       sessionHandler: async () => {},
     });
     intakeEvent({ type: "assigned", key: "PROJ-1", version: "1" }, { jira: deps.jira });
-    await postTaskMessage("PROJ-1", "Use ISO dates", deps);
+    const result = await postTaskMessage("PROJ-1", "Use ISO dates", deps);
 
     const file = path.join(taskDir("PROJ-1"), "transcript.jsonl");
     assert.ok(fs.existsSync(file));
     const text = fs.readFileSync(file, "utf8");
     assert.match(text, /Use ISO dates/);
     assert.equal(loadTask("PROJ-1").humanReply, "Use ISO dates");
+    assert.equal(result.mode, "continue");
+  });
+
+  it("chat resumes an implement session without open-only special case", async () => {
+    root = makeTempRoot();
+    const resumed = [];
+    const deps = createTestDeps(root, {
+      sessionHandler: async ({ phase, key }) => {
+        if (phase === "open") {
+          writePlanArtifact(key, { basedOn: "1", summary: "x", subtasks: [] });
+        }
+        if (phase === "implement") {
+          writeJson(path.join(taskDir(key), "implement.json"), {
+            repoIds: ["app"],
+            summary: "done",
+          });
+        }
+      },
+    });
+    intakeEvent({ type: "assigned", key: "PROJ-1", version: "1" }, { jira: deps.jira });
+    await stepTask("PROJ-1", deps); // open → implement
+    await stepTask("PROJ-1", deps); // implement → verify
+
+    const taskBefore = loadTask("PROJ-1");
+    assert.equal(taskBefore.phase, "verify");
+    const agentId = taskBefore.runs.slice().reverse().find((r) => r.agentId)?.agentId;
+    assert.ok(agentId);
+
+    deps.session = {
+      kind: "fake",
+      modelId: "test",
+      async resume({ key, agentId: id, message, extra }) {
+        resumed.push({ key, agentId: id, message, phase: extra?.phase });
+        return { id, agentId: id, status: "finished", provider: "fake", modelId: "test" };
+      },
+    };
+
+    const result = await postTaskMessage("PROJ-1", "Also cover edge cases", deps);
+    assert.equal(result.mode, "resumed");
+    assert.equal(resumed.length, 1);
+    assert.equal(resumed[0].phase, "verify");
+    assert.equal(resumed[0].message, "Also cover edge cases");
+    assert.equal(loadTask("PROJ-1").humanReply, null);
+    assert.equal(loadTask("PROJ-1").runs.at(-1).phase, "verify");
+  });
+
+  it("chat continue stores follow-up when there is no agent to resume", async () => {
+    root = makeTempRoot();
+    const deps = createTestDeps(root);
+    intakeEvent({ type: "assigned", key: "PROJ-1", version: "1" }, { jira: deps.jira });
+    // Force implement with no runs / agent
+    const task = loadTask("PROJ-1");
+    task.phase = "implement";
+    task.subtasks = [{ id: "api", status: "pending", repoIds: ["app"] }];
+    saveTask(task);
+
+    const result = await postTaskMessage("PROJ-1", "Prefer REST over GraphQL", deps);
+    assert.equal(result.mode, "continue");
+    assert.equal(loadTask("PROJ-1").humanReply, "Prefer REST over GraphQL");
+    assert.equal(loadTask("PROJ-1").sessionAttempt, null);
   });
 
   it("GET /api/usage and pipeline card expose rollups", async () => {
