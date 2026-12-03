@@ -322,4 +322,76 @@ describe("phase machine", () => {
     const after = deps.bitbucket.status(pr.id).comments.length;
     assert.equal(after, before + 1);
   });
+
+  it("implement runs one session per subtask before verify", async () => {
+    root = makeTempRoot();
+    const implementLaunches = [];
+    deps = createTestDeps(root, {
+      sessionHandler: async ({ phase, key, extra }) => {
+        if (phase === "open") {
+          writePlanArtifact(key, {
+            basedOn: "1",
+            summary: "split work",
+            subtasks: [
+              { id: "api", title: "API", repoIds: ["app"] },
+              { id: "ui", title: "UI", repoIds: ["app"] },
+            ],
+          });
+        }
+        if (phase === "implement") {
+          implementLaunches.push(extra.subtaskId);
+          const id = extra.subtaskId;
+          writeJson(path.join(taskDir(key), `implement-${id}.json`), {
+            repoIds: ["app"],
+            summary: `${id} done`,
+            subtaskId: id,
+          });
+        }
+      },
+    });
+
+    intakeEvent({ type: "assigned", key: "PROJ-1", version: "1" }, { jira: deps.jira });
+    await stepTask("PROJ-1", deps); // open → implement
+    await stepTask("PROJ-1", deps); // implement api
+
+    let task = loadTask("PROJ-1");
+    assert.equal(task.phase, "implement");
+    assert.equal(task.subtasks.find((s) => s.id === "api").status, "done");
+    assert.equal(task.subtasks.find((s) => s.id === "ui").status, "pending");
+    assert.equal(implementLaunches.length, 1);
+    assert.equal(implementLaunches[0], "api");
+    assert.equal(task.prs.length, 1);
+
+    await stepTask("PROJ-1", deps); // implement ui → verify
+    task = loadTask("PROJ-1");
+    assert.deepEqual(implementLaunches, ["api", "ui"]);
+    assert.equal(task.phase, "verify");
+    assert.ok(task.subtasks.every((s) => s.status === "done"));
+    assert.ok(task.runs.every((r) => r.phase !== "implement" || r.subtaskId));
+  });
+
+  it("implement without subtasks still uses implement.json", async () => {
+    root = makeTempRoot();
+    deps = createTestDeps(root, {
+      sessionHandler: async ({ phase, key, extra }) => {
+        if (phase === "open") {
+          writePlanArtifact(key, { basedOn: "1", summary: "x", subtasks: [] });
+        }
+        if (phase === "implement") {
+          assert.equal(extra.subtaskId, "all");
+          writeJson(path.join(taskDir(key), "implement.json"), {
+            repoIds: ["app"],
+            summary: "done",
+          });
+        }
+      },
+    });
+
+    intakeEvent({ type: "assigned", key: "PROJ-1", version: "1" }, { jira: deps.jira });
+    await stepTask("PROJ-1", deps);
+    await stepTask("PROJ-1", deps);
+    const task = loadTask("PROJ-1");
+    assert.equal(task.phase, "verify");
+    assert.equal(task.prs.length, 1);
+  });
 });
