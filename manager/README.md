@@ -23,8 +23,12 @@ npm run tick
 npm run serve   # http://127.0.0.1:5211  pipeline; /orbit/ is the skill map
 ```
 
-Useful endpoints: `GET /api/pipeline` (chat UI), `GET /api/board`, `POST /api/intake`, `POST /api/tick`, `POST /api/approvals/:key/:id/accept`, `POST /api/tasks/:key/message`.
+Useful endpoints: `GET /api/pipeline` (chat UI), `GET /api/board`, `GET /api/usage`, `GET /api/usage/:key`, `POST /api/intake`, `POST /api/tick`, `POST /api/approvals/:key/:id/accept`, `POST /api/tasks/:key/message`.
 
 Mock helpers (fixtures only): `POST /api/mock/prs/:id/ci`, `.../comment`, `.../behind`, `.../approved`, `POST /api/mock/issues/:key/comment`.
 
 Without `defaults.codeHosts` / `defaults.issueTrackers`, fixtures under `fixtures/` drive the machine (Simulation UI). To enable live Cloud APIs, set those lists in `repos.json` and provide env tokens (`GITHUB_TOKEN`, `BITBUCKET_TOKEN`, `JIRA_BASE_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN`). GitHub Issues also needs `defaults.githubIssues` (`{ owner, repo }` or `{ repoId }`). Branches are ledger records only — no local checkout. Set `CURSOR_API_KEY` to launch real local Cursor SDK sessions; without it, tick records a deferred launch and spends no tokens. `npm run serve` ticks on an interval from `repos.json` (`defaults.tickMinutes`).
+
+## Usage
+
+Live Cursor sessions write `tasks/<KEY>/usage.json` (token counts per phase/session/model). Compare flows by tokens; Cursor cost is stored in cents (`chargedCents`, often `0` on included plan usage) and may land on a later tick after billing catches up. Pipeline cards expose a usage summary; `GET /api/usage/:key` returns the full rollup.

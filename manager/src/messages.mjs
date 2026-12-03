@@ -37,6 +37,9 @@ export async function postTaskMessage(key, text, deps) {
         agentId,
         phase: "open",
         status: result.status === "finished" ? "finished" : "running",
+        provider: result.provider ?? deps.session?.kind ?? null,
+        modelId: result.modelId ?? deps.session?.modelId ?? null,
+        subtaskId: result.subtaskId ?? null,
         startedAt: new Date().toISOString(),
         finishedAt: result.status === "finished" ? new Date().toISOString() : undefined,
       });
