@@ -26,12 +26,16 @@ function startSecondBrain(isDemo) {
     : [...new Map(BRAIN.nodes.filter((n) => n.type === 'hub' && n.app).map((n) => [n.app, { id: n.app, label: n.label, color: n.tint || COLORS.hub }])).values()];
   const FILTERS = APPS.map((a) => ({ key: a.id, label: a.label, color: a.color, apps: [a.id] }));
   const VIEWS = [
-    { key: 'orbs', label: '3D orbs', title: '3D ORBS', subs: [['orb', 'Orb'], ['neural', 'Neural']] },
-    { key: 'map', label: '2D map', title: '2D MAP', subs: [['force', 'Force'], ['circle', 'Circle'], ['hex', 'Hex'], ['rings', 'Rings']] },
-    { key: 'timeline', label: 'Timeline', title: 'TIMELINE', layout: 'timeline' },
-    { key: 'skills', label: 'Skills', title: 'SKILLS DECK', deck: true },
-    { key: 'rules', label: 'Rules', title: 'RULES DECK', deck: true },
+    { key: 'orbs', label: '3D orbs', title: '3D orbs', subs: [['orb', 'Orb'], ['neural', 'Neural']] },
+    { key: 'map', label: '2D map', title: '2D map', subs: [['force', 'Force'], ['circle', 'Circle'], ['hex', 'Hex'], ['rings', 'Rings']] },
+    { key: 'timeline', label: 'Timeline', title: 'Timeline', layout: 'timeline' },
+    { key: 'skills', label: 'Skills', title: 'Skills deck', deck: true },
+    { key: 'rules', label: 'Rules', title: 'Rules deck', deck: true },
+    { key: 'usage', label: 'Usage', title: 'Usage', deck: true },
   ];
+  let sessionUsage = null;
+  let sessionUsageError = null;
+  let sessionUsageLoading = false;
   // Mirrors HEALTH_KINDS in scripts/lib/health.mjs, plus a plain-language fix for each.
   const HEALTH_KINDS = [
     ['missing-script', 'HOOK SCRIPT MISSING', 'warn', 'Restore the script or remove the hook from settings.json.'],
@@ -48,6 +52,19 @@ function startSecondBrain(isDemo) {
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const isPhone = () => window.innerWidth <= 900;
   const DUST_COUNT = window.innerWidth <= 900 ? 4000 : 6500;
+  const embedded = document.documentElement.classList.contains('embed');
+  let loopPaused = embedded; // shell starts Orbit hidden; resume on postMessage
+  let rafId = 0;
+
+  function postParent(action, extra = {}) {
+    if (!embedded || !window.parent || window.parent === window) return;
+    window.parent.postMessage({ type: 'jarvis', action, ...extra }, location.origin);
+  }
+
+  function viewTitle() {
+    const sub = view.subs && view.subs.find((s) => s[0] === prefs.sub[view.key]);
+    return view.title + (sub ? ` · ${sub[1]}` : '');
+  }
 
   if (window.DOMPurify) {
     // Links inside notes open in a new tab instead of navigating away from the graph.
@@ -199,8 +216,9 @@ function startSecondBrain(isDemo) {
     tabsEl.innerHTML = VIEWS.map((v) => `<button class="tab ${v === view ? 'on' : ''}" data-view="${v.key}" aria-pressed="${v === view}">${v.label}</button>`).join('');
     subtabsEl.innerHTML = view.subs ? view.subs.map(([k, l]) => `<button class="tab ${prefs.sub[view.key] === k ? 'on' : ''}" data-sub="${k}" aria-pressed="${prefs.sub[view.key] === k}">${l}</button>`).join('') : '';
     subtabsEl.hidden = !view.subs;
-    const sub = view.subs && view.subs.find((s) => s[0] === prefs.sub[view.key]);
-    $('#view-name').textContent = view.title + (sub ? ` · ${sub[1].toUpperCase()}` : '');
+    const title = viewTitle();
+    $('#view-name').textContent = title;
+    postParent('view', { title });
     // On narrow phones the tab row scrolls sideways; keep the active tab in sight.
     const on = tabsEl.querySelector('.tab.on');
     if (on && tabsEl.scrollWidth > tabsEl.clientWidth) {
@@ -218,10 +236,50 @@ function startSecondBrain(isDemo) {
   const tokens = (n) => Math.round((n.size || 0) / 4);
   const fmtTok = (t) => (t >= 1000 ? `${(t / 1000).toFixed(1)}k` : String(t));
   let deckFilter = 'all';
+  function managerUsageUrl() {
+    // Standalone board (`npm run open` on 5210) talks to the manager; /orbit/ already shares that origin.
+    if (location.port === '5210') return 'http://127.0.0.1:5211/api/usage';
+    return '/api/usage';
+  }
+
+  function formatUsageCosts(costs) {
+    if (!costs || !Object.keys(costs).length) return '—';
+    return Object.entries(costs)
+      .map(([unit, amount]) => {
+        const n = Number(amount);
+        if (unit === 'ai_credits') return `${n.toFixed(2)} cr`;
+        if (unit === 'cents') return `${n.toFixed(2)} ¢`;
+        return `${n.toFixed(4)} ${unit}`;
+      })
+      .join(' · ');
+  }
+
+  async function ensureSessionUsage() {
+    if (sessionUsage || sessionUsageLoading) return;
+    sessionUsageLoading = true;
+    sessionUsageError = null;
+    try {
+      const res = await fetch(managerUsageUrl());
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      sessionUsage = await res.json();
+    } catch (err) {
+      sessionUsageError = err?.message || String(err);
+      sessionUsage = null;
+    } finally {
+      sessionUsageLoading = false;
+      if (view.key === 'usage') renderDeck();
+    }
+  }
+
   function renderDeck() {
     document.body.classList.toggle('deck-open', !!view.deck);
     deck.hidden = !view.deck;
     if (!view.deck) { deck.innerHTML = ''; return; }
+    if (view.key === 'usage') {
+      ensureSessionUsage();
+      deck.innerHTML = usageDeck();
+      return;
+    }
     deck.innerHTML = view.key === 'skills' ? skillsDeck() : view.key === 'rules' ? rulesDeck() : '<div class="empty">Nothing here.</div>';
   }
   function healthDeck() {
@@ -318,6 +376,69 @@ function startSecondBrain(isDemo) {
           ${n.desc ? `<span class="desc">${esc(truncate(n.desc, 96))}</span>` : ''}
         </button>`).join('') || '<div class="empty">Nothing here.</div>'}
       </div>`;
+  }
+  function usageDeck() {
+    if (sessionUsageLoading && !sessionUsage) {
+      return `
+        <div class="deck-head">
+          <div><div class="eyebrow">SESSION USAGE · PHASE RUNS</div>
+          <h2>Loading <small>Fetching ledger usage from the manager</small></h2></div>
+        </div>`;
+    }
+    if (sessionUsageError && !sessionUsage) {
+      return `
+        <div class="deck-head">
+          <div><div class="eyebrow">SESSION USAGE · PHASE RUNS</div>
+          <h2>Unavailable <small>${esc(sessionUsageError)} · start manager with npm run serve</small></h2></div>
+        </div>
+        <div class="empty">No session usage while the manager API is offline.</div>`;
+    }
+    const tasks = (sessionUsage?.tasks ?? []).filter((t) => (t.entries ?? []).length || t.summary);
+    const totalTokens = tasks.reduce((sum, t) => sum + (t.summary?.tokens?.totalTokens ?? t.rollup?.total?.tokens?.totalTokens ?? 0), 0);
+    const costBags = tasks.map((t) => t.summary?.costs ?? t.rollup?.total?.costs ?? {});
+    const mergedCosts = {};
+    for (const bag of costBags) {
+      for (const [unit, amount] of Object.entries(bag)) {
+        mergedCosts[unit] = (mergedCosts[unit] ?? 0) + Number(amount);
+      }
+    }
+    const rows = tasks
+      .slice()
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((task) => {
+        const summary = task.summary ?? {};
+        const rollup = task.rollup ?? {};
+        const tokens = summary.tokens?.totalTokens ?? rollup.total?.tokens?.totalTokens ?? 0;
+        const costs = summary.costs ?? rollup.total?.costs ?? {};
+        const phases = (summary.byPhase ?? rollup.byPhase ?? [])
+          .map((p) => p.phase)
+          .filter(Boolean)
+          .join(', ') || '—';
+        const models = (summary.byModel ?? rollup.byModel ?? [])
+          .map((m) => m.modelId)
+          .filter(Boolean)
+          .join(', ') || '—';
+        return `
+          <tr>
+            <td>${esc(task.key)}</td>
+            <td>${esc(phases)}</td>
+            <td>${esc(models)}</td>
+            <td>${esc(String(tokens))}</td>
+            <td>${esc(formatUsageCosts(costs))}</td>
+          </tr>`;
+      })
+      .join('');
+    return `
+      <div class="deck-head">
+        <div><div class="eyebrow">SESSION USAGE · PHASE RUNS</div>
+        <h2>${tasks.length} tasks <small>${tasks.length ? `${esc(fmtTok(totalTokens))} tokens · ${esc(formatUsageCosts(mergedCosts))}` : 'No phase-run usage in the ledger yet'}</small></h2></div>
+      </div>
+      ${tasks.length
+        ? `<div class="usage-wrap"><table class="usage-table">
+            <thead><tr><th>Task</th><th>Phases</th><th>Models</th><th>Tokens</th><th>Cost</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table></div>`
+        : '<div class="empty">No session usage recorded yet.</div>'}`;
   }
   function appsDeck() {
     const groups = [['MCP SERVERS', 'mcp'], ['MODS & PLUGINS', 'mod'], ['AGENTS', 'agent'], ['HOOKS', 'hook']];
@@ -762,22 +883,44 @@ function startSecondBrain(isDemo) {
   function openDrawer(open) {
     drawer.classList.toggle('open', open);
     drawer.setAttribute('aria-hidden', String(!open));
-    menuBtn.setAttribute('aria-expanded', String(open));
-    menuBtn.classList.toggle('on', open);
+    if (menuBtn) {
+      menuBtn.setAttribute('aria-expanded', String(open));
+      menuBtn.classList.toggle('on', open);
+    }
+    postParent('menu', { open: !!open });
   }
-  menuBtn.addEventListener('click', () => openDrawer(!drawerOpen()));
+  menuBtn?.addEventListener('click', () => openDrawer(!drawerOpen()));
   $('#drawer-close').addEventListener('click', () => openDrawer(false));
 
-  const modal = $('#modal');
-  const openModal = (open) => { modal.classList.toggle('open', open); modal.setAttribute('aria-hidden', String(!open)); };
-  $('#sys').addEventListener('click', () => openModal(true));
+  const modal = $('#modal'), sysBtn = $('#sys');
+  const modalOpen = () => modal.classList.contains('open');
+  function openModal(open) {
+    modal.classList.toggle('open', open);
+    modal.setAttribute('aria-hidden', String(!open));
+    if (sysBtn) {
+      sysBtn.setAttribute('aria-expanded', String(open));
+      sysBtn.classList.toggle('on', open);
+    }
+    postParent('system', { open: !!open });
+  }
+  sysBtn?.addEventListener('click', () => openModal(!modalOpen()));
   $('#modal-close').addEventListener('click', () => openModal(false));
   modal.addEventListener('click', (e) => { if (e.target === modal) openModal(false); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (modal.classList.contains('open')) openModal(false);
+    if (modalOpen()) openModal(false);
     else if (state.selected) closePanel();
     else if (drawerOpen()) openDrawer(false);
+  });
+
+  window.addEventListener('message', (event) => {
+    if (event.origin !== location.origin) return;
+    const data = event.data;
+    if (!data || data.type !== 'jarvis') return;
+    if (data.action === 'pause') setLoopPaused(true);
+    if (data.action === 'resume') setLoopPaused(false);
+    if (data.action === 'menu') openDrawer(!drawerOpen());
+    if (data.action === 'system') openModal(!modalOpen());
   });
 
   const STAGES = [
@@ -843,9 +986,19 @@ function startSecondBrain(isDemo) {
   // ---------- main loop ----------
   frameView(true);
   setView(prefs.view);
-  runBoot();
+  // Embedded: skip the in-frame boot UI — the shell cold-start covers first paint.
+  if (embedded) finishBoot();
+  else runBoot();
   let last = performance.now(), fpsFrames = 0, fpsT = last, rendered = 0;
+  function setLoopPaused(paused) {
+    loopPaused = !!paused;
+    if (!loopPaused && !rafId) {
+      last = performance.now();
+      rafId = requestAnimationFrame(frame);
+    }
+  }
   function frame(now) {
+    if (loopPaused) { rafId = 0; return; }
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (booted) {
@@ -872,9 +1025,10 @@ function startSecondBrain(isDemo) {
       renderRuntime(Math.round((fpsFrames * 1000) / (now - fpsT)), rendered);
       fpsFrames = 0; fpsT = now;
     }
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
+  if (!loopPaused) rafId = requestAnimationFrame(frame);
+  postParent('ready', { title: viewTitle() });
   window.addEventListener('resize', () => { renderer.resize(); frameView(); if (!state.selected) recenter(); });
 
   // ---------- utils ----------

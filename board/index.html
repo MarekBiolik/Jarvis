@@ -45,17 +45,20 @@
     </div>
   </div>
 
+  <script>if (/(?:^|[?&])embed=1(?:&|$)/.test(location.search)) document.documentElement.classList.add("embed");</script>
   <header class="hud hud-top">
     <div class="brand-col">
       <div class="brand">
         <div class="logo"><svg><use href="#mark"/></svg></div>
-        <h1>JARVIS</h1>
+        <div>
+          <h1>JARVIS</h1>
+          <p class="view-name" id="view-name">3D orbs</p>
+        </div>
       </div>
-      <div class="view-name" id="view-name">3D ORBS</div>
       <div class="brand-actions">
-        <a id="nav-pipeline" class="pill" href="/">Pipeline</a>
         <button id="menu" class="pill" aria-expanded="false" aria-controls="drawer"><span class="burger"><i></i><i></i><i></i></span>Menu</button>
         <button id="sys" class="pill">System</button>
+        <a id="nav-pipeline" class="pill" href="/">Run</a>
       </div>
     </div>
     <div class="nav-col">
@@ -65,8 +68,6 @@
           <input id="speed" type="range" min="0" max="200" value="100" aria-label="Motion speed">
         </div>
         <nav class="tabs" id="tabs" aria-label="Views"></nav>
-        <button id="recenter" class="pill icon" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
-        <button id="sound" class="pill icon on" aria-pressed="true" aria-label="Sound effects" title="Sound effects"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="mute" d="M16 9l6 6M22 9l-6 6"/></svg></button>
       </div>
       <div class="search">
         <label><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5"/></svg><input id="search" type="search" placeholder="Locate skill…" autocomplete="off" spellcheck="false" aria-label="Search JARVIS"></label>
@@ -100,7 +101,10 @@
   <!-- Skills and Applications decks -->
   <section id="deck" class="deck" hidden></section>
 
-  <div class="hud zoom" role="group" aria-label="Zoom">
+  <div class="hud zoom" role="group" aria-label="View controls">
+    <button id="recenter" class="pill icon" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+    <button id="sound" class="pill icon on" aria-pressed="true" aria-label="Sound effects" title="Sound effects"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="mute" d="M16 9l6 6M22 9l-6 6"/></svg></button>
+    <span class="zoom-sep" aria-hidden="true"></span>
     <button class="pill" data-zoom="out" aria-label="Zoom out">−</button>
     <button class="pill" data-zoom="fit">Fit</button>
     <button class="pill" data-zoom="in" aria-label="Zoom in">+</button>
