@@ -305,6 +305,102 @@ export function listPendingCursorCost(taskKey) {
   );
 }
 
+/**
+ * Record one Copilot `assistant.usage` call. `event.cost` is a premium multiplier, not AI credits.
+ */
+export function recordCopilotCallUsage({
+  taskKey,
+  phase,
+  subtaskId = null,
+  sessionId,
+  runId,
+  event = {},
+}) {
+  const data = event.data ?? event;
+  const modelId = data.model ?? "unknown";
+  const callId =
+    data.apiCallId ??
+    data.providerCallId ??
+    data.serviceRequestId ??
+    `${runId}:call:${Date.now()}:${Math.random().toString(16).slice(2, 8)}`;
+  return upsertUsage(taskKey, {
+    provider: "copilot",
+    phase,
+    subtaskId,
+    sessionId,
+    runId,
+    callId,
+    modelId,
+    tokens: {
+      inputTokens: data.inputTokens,
+      outputTokens: data.outputTokens,
+      cacheReadTokens: data.cacheReadTokens,
+      cacheWriteTokens: data.cacheWriteTokens,
+      reasoningTokens: data.reasoningTokens,
+      totalTokens:
+        (Number(data.inputTokens ?? 0) || 0) + (Number(data.outputTokens ?? 0) || 0),
+    },
+    cost: null,
+    costUnit: COST_UNITS.copilot,
+    pendingCost: true,
+  });
+}
+
+/** Convert nano-AI units to AI credits (1 credit = $0.01). */
+export function nanoAiuToCredits(totalNanoAiu) {
+  if (totalNanoAiu == null) return null;
+  return Number(totalNanoAiu) / 1e9;
+}
+
+/**
+ * Apply `session.usage.getMetrics()` totals onto pending Copilot rows (per model).
+ * Credits are stamped once per model (first pending row); siblings clear pendingCost.
+ */
+export function applyCopilotMetrics(taskKey, sessionId, metrics) {
+  if (!metrics) return [];
+  const entries = loadUsage(taskKey);
+  const sessionRows = entries.filter(
+    (e) => e.provider === "copilot" && e.sessionId === sessionId,
+  );
+  if (!sessionRows.length) return [];
+
+  const updated = [];
+  const modelMetrics = metrics.modelMetrics ?? {};
+  const creditedModels = new Set();
+
+  for (const [modelId, metric] of Object.entries(modelMetrics)) {
+    const credits = nanoAiuToCredits(metric?.totalNanoAiu);
+    if (credits == null) continue;
+    const pendingForModel = sessionRows.filter(
+      (e) => e.modelId === modelId && e.pendingCost,
+    );
+    if (!pendingForModel.length) continue;
+    const target = pendingForModel[0];
+    target.cost = credits;
+    target.costUnit = COST_UNITS.copilot;
+    target.pendingCost = false;
+    for (const sibling of pendingForModel.slice(1)) {
+      sibling.pendingCost = false;
+    }
+    creditedModels.add(modelId);
+    updated.push(target);
+  }
+
+  if (!updated.length) {
+    const credits = nanoAiuToCredits(metrics.totalNanoAiu);
+    if (credits != null) {
+      const pending = sessionRows.find((e) => e.pendingCost) ?? sessionRows[0];
+      pending.cost = credits;
+      pending.costUnit = COST_UNITS.copilot;
+      pending.pendingCost = false;
+      updated.push(pending);
+    }
+  }
+
+  saveUsage(taskKey, entries);
+  return updated;
+}
+
 export function applyCursorAgentCost(taskKey, sessionId, agentUsage) {
   if (!agentUsage) return [];
   const entries = loadUsage(taskKey).filter(

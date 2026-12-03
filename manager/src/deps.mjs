@@ -20,6 +20,14 @@ export function createDeps(overrides = {}) {
       fixtureOptions: overrides.codeHostOptions ?? overrides.bitbucketOptions,
       adapters: overrides.codeHostAdapters ?? {},
     });
+  const sessionDefaults = reposConfig.defaults?.session ?? {};
+  const sessionOptions = {
+    provider: sessionDefaults.provider ?? "cursor",
+    modelId: sessionDefaults.model,
+    githubToken: sessionDefaults.githubToken,
+    useLoggedInUser: sessionDefaults.useLoggedInUser,
+    ...(overrides.sessionOptions ?? {}),
+  };
   return {
     issueTracker,
     /** @deprecated use issueTracker */
@@ -27,7 +35,7 @@ export function createDeps(overrides = {}) {
     codeHost,
     /** @deprecated use codeHost */
     bitbucket: overrides.bitbucket ?? codeHost,
-    session: overrides.session ?? createSessionPort(overrides.sessionOptions),
+    session: overrides.session ?? createSessionPort(sessionOptions),
     reposConfig,
   };
 }
