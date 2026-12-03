@@ -262,7 +262,7 @@ describe("phase machine", () => {
 
     await acceptApproval("PROJ-1", mergeApproval.id, deps);
     assert.equal(deps.bitbucket.status(pr.id).merged, true);
-    assert.equal(loadTask("PROJ-1").phase, "done");
+    assert.equal(loadTask("PROJ-1").phase, "merged");
   });
 
   it("pr_reply proposal is required for verbal pushback", async () => {

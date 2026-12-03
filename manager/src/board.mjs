@@ -1,6 +1,6 @@
 import { listTasks, hasRunningRun } from "./ledger.mjs";
 
-const COLUMNS = ["open", "implement", "verify", "maintain", "done"];
+const COLUMNS = ["open", "implement", "verify", "maintain", "merged"];
 
 function badge(task) {
   if (hasRunningRun(task)) return "running";

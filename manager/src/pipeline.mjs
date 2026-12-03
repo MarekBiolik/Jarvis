@@ -6,7 +6,7 @@ import { taskDir } from "./paths.mjs";
 import { readJson } from "./fsutil.mjs";
 import { usageSummary } from "./usage.mjs";
 
-const ACTIVE_COLUMNS = ["open", "implement", "verify", "maintain"];
+const ACTIVE_COLUMNS = ["open", "implement", "verify", "maintain", "merged"];
 
 function badge(task) {
   if (hasRunningRun(task)) return "running";
@@ -97,18 +97,17 @@ function cardFromTask(task) {
 }
 
 /**
- * Rich payload for the chat UI. Done tasks are omitted from columns.
+ * Rich payload for the chat UI and LED board (includes merged).
  */
 export function pipelinePayload(tasks = listTasks()) {
   const columns = Object.fromEntries(ACTIVE_COLUMNS.map((c) => [c, []]));
   for (const task of tasks) {
-    if (task.phase === "done") continue;
     const col = columns[task.phase] ? task.phase : "open";
     columns[col].push(cardFromTask(task));
   }
   return {
     columns,
-    approvals: listPendingApprovals(tasks.filter((t) => t.phase !== "done")),
+    approvals: listPendingApprovals(tasks.filter((t) => t.phase !== "merged")),
     generatedAt: new Date().toISOString(),
   };
 }

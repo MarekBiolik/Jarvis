@@ -529,7 +529,7 @@ function maybeAdvanceAfterReady(task) {
 
 function maybeComplete(task) {
   if (task.phase === "maintain" && allMerged(task.prs)) {
-    task.phase = "done";
+    task.phase = "merged";
     task.blocked = null;
   }
 }
@@ -582,9 +582,9 @@ export async function stepTask(key, deps) {
   maybeAdvanceAfterReady(task);
   maybeComplete(task);
 
-  if (task.phase === "done") {
+  if (task.phase === "merged") {
     saveTask(task);
-    return { key, phase: task.phase, log: [...log, { type: "done" }] };
+    return { key, phase: task.phase, log: [...log, { type: "merged" }] };
   }
 
   if (hasRunningRun(task)) {
@@ -819,7 +819,7 @@ export async function stepTask(key, deps) {
 
 export async function stepAll(deps, { limit } = {}) {
   const { listTasks } = await import("./ledger.mjs");
-  const tasks = listTasks().filter((t) => t.phase !== "done");
+  const tasks = listTasks().filter((t) => t.phase !== "merged");
   const parallel = limit ?? deps.reposConfig?.defaults?.parallelRuns ?? 1;
   const results = [];
   let launchedThisTick = 0;

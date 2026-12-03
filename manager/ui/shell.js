@@ -158,7 +158,7 @@ async function loadTasks() {
     const res = await fetch("/api/pipeline");
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error ?? res.statusText);
-    const count = ["open", "implement", "verify", "maintain"]
+    const count = ["open", "implement", "verify", "maintain", "merged"]
       .flatMap((phase) => data.columns?.[phase] ?? [])
       .length;
     state.taskCount = count;

@@ -1,6 +1,6 @@
 /** Fixture ledger for Copilot sessions. Shape mirrors pipeline runs + usage credits. */
 
-const PHASES = ["open", "implement", "verify", "maintain"];
+const PHASES = ["open", "implement", "verify", "maintain", "merged"];
 
 const FIXTURE = {
   generatedAt: "2026-04-03T09:40:00.000Z",

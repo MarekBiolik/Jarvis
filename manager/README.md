@@ -8,6 +8,7 @@ Local phase machine for tracker-assigned work (fixture by default; optional Jira
 2. **implement** — one session per plan subtask (or a single `all` session) on `jarvis/<KEY>/<subtask>` → draft PRs (no reviewers). Usage attributes tokens to that subtask.
 3. **verify** — self-review / CI; ready-for-review needs approval
 4. **maintain** — rebase & CI fixes freely; comment replies & merge need approval
+5. **merged** — all PRs merged; terminal phase (formerly called `done`)
 
 External writes (Jira comments, PR replies, mark ready, merge) go through `pendingApprovals`.
 
