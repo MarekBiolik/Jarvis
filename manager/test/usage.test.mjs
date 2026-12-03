@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it, beforeEach, afterEach } from "node:test";
 import {
+  applyCopilotMetrics,
   applyCursorAgentCost,
   loadUsage,
+  nanoAiuToCredits,
+  recordCopilotCallUsage,
   recordCursorRunUsage,
   rollupUsage,
   upsertUsage,
   usageSummary,
 } from "../src/usage.mjs";
+import { createSessionPort } from "../src/ports/session.mjs";
 import { cleanupRoot, installRoot, makeTempRoot } from "./helpers.mjs";
 
 describe("usage ledger", () => {
@@ -151,5 +155,87 @@ describe("usage ledger", () => {
     const summary = usageSummary("PROJ-1");
     assert.equal(summary.tokens.totalTokens, 12);
     assert.equal(summary.costs.cents, 0.75);
+  });
+
+  it("records Copilot multi-model calls and fills AI credits from metrics", () => {
+    assert.equal(nanoAiuToCredits(2_500_000_000), 2.5);
+    recordCopilotCallUsage({
+      taskKey: "PROJ-1",
+      phase: "implement",
+      sessionId: "copilot-1",
+      runId: "run-1",
+      event: {
+        data: {
+          model: "gpt-5.4",
+          inputTokens: 100,
+          outputTokens: 20,
+          apiCallId: "call-a",
+          cost: 1,
+        },
+      },
+    });
+    recordCopilotCallUsage({
+      taskKey: "PROJ-1",
+      phase: "implement",
+      sessionId: "copilot-1",
+      runId: "run-1",
+      event: {
+        data: {
+          model: "claude-sonnet-4.5",
+          inputTokens: 50,
+          outputTokens: 10,
+          apiCallId: "call-b",
+          cost: 0.33,
+        },
+      },
+    });
+    applyCopilotMetrics("PROJ-1", "copilot-1", {
+      totalNanoAiu: 3_000_000_000,
+      modelMetrics: {
+        "gpt-5.4": { totalNanoAiu: 2_000_000_000, usage: { inputTokens: 100, outputTokens: 20 } },
+        "claude-sonnet-4.5": {
+          totalNanoAiu: 1_000_000_000,
+          usage: { inputTokens: 50, outputTokens: 10 },
+        },
+      },
+    });
+    const entries = loadUsage("PROJ-1");
+    assert.equal(entries.length, 2);
+    assert.equal(entries.find((e) => e.modelId === "gpt-5.4").cost, 2);
+    assert.equal(entries.find((e) => e.modelId === "claude-sonnet-4.5").cost, 1);
+    const summary = usageSummary("PROJ-1");
+    assert.equal(summary.tokens.totalTokens, 180);
+    assert.equal(summary.costs.ai_credits, 3);
+    assert.equal(summary.byModel.length, 2);
+  });
+
+  it("defers Copilot launch without auth", async () => {
+    const prev = {
+      COPILOT_GITHUB_TOKEN: process.env.COPILOT_GITHUB_TOKEN,
+      GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+      GH_TOKEN: process.env.GH_TOKEN,
+      COPILOT_USE_LOGGED_IN: process.env.COPILOT_USE_LOGGED_IN,
+    };
+    delete process.env.COPILOT_GITHUB_TOKEN;
+    delete process.env.GITHUB_TOKEN;
+    delete process.env.GH_TOKEN;
+    delete process.env.COPILOT_USE_LOGGED_IN;
+    try {
+      const session = createSessionPort({ provider: "copilot", modelId: "gpt-5.4" });
+      assert.equal(session.kind, "copilot");
+      const result = await session.launch({
+        phase: "open",
+        key: "PROJ-1",
+        cwd: root,
+        extra: {},
+      });
+      assert.equal(result.status, "deferred");
+      assert.match(result.reason, /Copilot auth/);
+    } finally {
+      for (const [k, v] of Object.entries(prev)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 });

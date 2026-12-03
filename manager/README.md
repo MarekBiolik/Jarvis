@@ -31,4 +31,21 @@ Without `defaults.codeHosts` / `defaults.issueTrackers`, fixtures under `fixture
 
 ## Usage
 
-Live Cursor sessions write `tasks/<KEY>/usage.json` (token counts per phase/session/model). Compare flows by tokens; Cursor cost is stored in cents (`chargedCents`, often `0` on included plan usage) and may land on a later tick after billing catches up. Pipeline cards expose a usage summary; `GET /api/usage/:key` returns the full rollup.
+Live sessions write `tasks/<KEY>/usage.json` (token counts per phase/session/model). Compare flows by tokens. Cost stays in the provider unit and is never mixed across providers:
+
+- **Cursor** — cents (`chargedCents`, often `0` on included plan usage); may land on a later tick after billing catches up.
+- **Copilot** — AI credits from `totalNanoAiu / 1e9` (1 credit = $0.01), filled from `session.usage.getMetrics` after turn idle. Per-call `assistant.usage` events carry models (including sub-agents); the event `cost` field is a premium multiplier, not credits.
+
+Pipeline cards expose a usage summary; `GET /api/usage/:key` returns the full rollup.
+
+### Session provider
+
+In `repos.json`:
+
+```json
+"defaults": {
+  "session": { "provider": "cursor", "model": "composer-2.5" }
+}
+```
+
+Set `"provider": "copilot"` and a Copilot model id (e.g. `"gpt-5.4"`) to launch phase sessions via `@microsoft/copilot-sdk`. Copilot auth: `COPILOT_GITHUB_TOKEN` / `GITHUB_TOKEN`, or `COPILOT_USE_LOGGED_IN=1` for the signed-in CLI user. Without auth (or without `CURSOR_API_KEY` for Cursor), tick records a deferred launch and spends no tokens.

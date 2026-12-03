@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readJson, writeJson, writeText, exists } from "../fsutil.mjs";
-import { getPaths, taskDir } from "../paths.mjs";
+import { taskDir } from "../paths.mjs";
 import { ensureScratch } from "../git/scratch.mjs";
 import {
   appendTranscript,
@@ -11,56 +11,10 @@ import {
   applyCursorAgentCost,
   recordCursorRunUsage,
 } from "../usage.mjs";
+import { buildPrompt, readPrompt } from "./session-prompt.mjs";
+import { createCopilotSessionPort } from "./session-copilot.mjs";
 
 const DEFAULT_CURSOR_MODEL = "composer-2.5";
-
-function readPrompt(phase) {
-  const file = path.join(getPaths().PROMPTS_DIR, `${phase}.md`);
-  if (!exists(file)) return `Run the ${phase} phase for this task.`;
-  return fs.readFileSync(file, "utf8");
-}
-
-function buildPrompt({ phase, key, cwd, extra = {} }) {
-  const template = readPrompt(phase);
-  const issue = extra.issue;
-  const issueBlock = issue
-    ? [
-        "Jira issue:",
-        `  key: ${issue.key ?? key}`,
-        `  title: ${issue.title ?? ""}`,
-        `  description: ${issue.description ?? ""}`,
-        issue.comments?.length
-          ? `  comments:\n${JSON.stringify(issue.comments, null, 2)}`
-          : "  comments: []",
-      ].join("\n")
-    : "";
-
-  return [
-    template,
-    "",
-    `Task key: ${key}`,
-    `Phase: ${phase}`,
-    `Working directory: ${cwd}`,
-    `Task artifacts directory: ${taskDir(key)}`,
-    "",
-    "Isolation: stay in the scratch / listed cwd. Do not change product-repo checkouts or create local git branches — the manager records intended branches only while Bitbucket is mocked.",
-    issueBlock,
-    extra.branches ? `Planned branches (record only):\n${JSON.stringify(extra.branches, null, 2)}` : "",
-    extra.repos ? `Repos:\n${JSON.stringify(extra.repos, null, 2)}` : "",
-    extra.humanReply
-      ? `Human follow-up (from chat or Jira):\n${extra.humanReply}`
-      : "",
-    extra.reason ? `Reason for this run: ${extra.reason}` : "",
-    extra.comments
-      ? `Review comments to address:\n${JSON.stringify(extra.comments, null, 2)}`
-      : "",
-    "",
-    "Write result artifacts as JSON files under the task artifacts directory.",
-    "Do not publish external comments yourself; leave proposal.json for the manager.",
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
 
 /**
  * Fake session: applies a scripted handler that writes artifacts and returns.
@@ -296,6 +250,10 @@ export function createCursorSessionPort({
 export function createSessionPort(options = {}) {
   if (options.handler || options.fake) {
     return createFakeSessionPort(options);
+  }
+  const provider = options.provider ?? "cursor";
+  if (provider === "copilot") {
+    return createCopilotSessionPort(options);
   }
   return createCursorSessionPort(options);
 }

@@ -14,6 +14,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@cursor/sdk": "^1.0.0"
+    "@cursor/sdk": "^1.0.0",
+    "@microsoft/copilot-sdk": "^2.0.6"
   }
 }
