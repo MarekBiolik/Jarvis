@@ -75,12 +75,18 @@ function ensureCard(agent) {
   el.innerHTML = `<canvas width="172" height="320"></canvas>`;
   el.classList.toggle("on", key === selectedKey);
   el.addEventListener("click", () => {
+    if (agent.demo) return;
     window.dispatchEvent(
       new CustomEvent("jarvis:select-task", {
         detail: { key, openPipeline: true },
       }),
     );
   });
+  if (agent.demo) {
+    el.classList.add("demo");
+    el.setAttribute("aria-label", `${key} (demo)`);
+    el.title = "Demo card";
+  }
   rec = { el, canvas: el.querySelector("canvas"), agent, column: agent.column };
   cards.set(key, rec);
   return rec;
@@ -114,16 +120,15 @@ function buildColumn(col, list) {
   return colEl;
 }
 
-function buildLane({ id, title, sub, columns, byCol }) {
+function buildLane({ id, title, columns, byCol }) {
   const lane = document.createElement("section");
   lane.className = `board-lane board-lane-${id}`;
   lane.dataset.lane = id;
 
   const label = document.createElement("header");
   label.className = "board-lane-head";
-  label.innerHTML = `<p class="board-lane-title"></p><p class="board-lane-sub"></p>`;
+  label.innerHTML = `<p class="board-lane-title"></p>`;
   label.querySelector(".board-lane-title").textContent = title;
-  label.querySelector(".board-lane-sub").textContent = sub;
 
   const grid = document.createElement("div");
   grid.className = "board-lane-columns";
@@ -135,6 +140,61 @@ function buildLane({ id, title, sub, columns, byCol }) {
   lane.appendChild(label);
   lane.appendChild(grid);
   return lane;
+}
+
+/** Demo cards so Watch lanes are visible before real watch data exists. */
+function watchDemoAgents() {
+  const now = Date.now() / 1000;
+  return [
+    {
+      task: "OPS-12",
+      name: "OPS-12",
+      id: "watch-ops-12",
+      kind: "copilot",
+      state: "idle",
+      detail: "Explore water intake API",
+      since: now - 420,
+      column: "analysis",
+      column_tint: COLUMN_TINT.analysis,
+      demo: true,
+    },
+    {
+      task: "PROJ-44",
+      name: "PROJ-44",
+      id: "watch-proj-44",
+      kind: "claude",
+      state: "waiting",
+      detail: "Spike offline sync notes",
+      since: now - 90,
+      column: "analysis",
+      column_tint: COLUMN_TINT.analysis,
+      demo: true,
+    },
+    {
+      task: "OPS-9",
+      name: "OPS-9",
+      id: "watch-ops-9",
+      kind: "copilot",
+      state: "working",
+      detail: "PR review · auth middleware",
+      since: now - 180,
+      column: "review",
+      column_tint: COLUMN_TINT.review,
+      demo: true,
+    },
+    {
+      task: "PROJ-18",
+      name: "PROJ-18",
+      id: "watch-proj-18",
+      kind: "grok",
+      state: "waiting",
+      detail: "Need second pass on PDF",
+      since: now - 1200,
+      column: "review",
+      column_tint: COLUMN_TINT.review,
+      demo: true,
+    },
+  ];
 }
 
 function renderBoardDom() {
@@ -150,7 +210,6 @@ function renderBoardDom() {
     buildLane({
       id: "mine",
       title: "MINE",
-      sub: "Assigned to me",
       columns: MINE_COLUMNS,
       byCol,
     }),
@@ -165,7 +224,6 @@ function renderBoardDom() {
     buildLane({
       id: "watch",
       title: "WATCH",
-      sub: "Analysis · Review",
       columns: WATCH_COLUMNS,
       byCol,
     }),
@@ -228,7 +286,9 @@ export function updateBoard(list, hudStateFn, selected, watch = {}) {
   const review = (watch.review ?? []).map((task) =>
     taskToAgent(task, hudStateFn(task), "review"),
   );
-  const next = [...mine, ...analysis, ...review];
+  const watchAgents =
+    analysis.length || review.length ? [...analysis, ...review] : watchDemoAgents();
+  const next = [...mine, ...watchAgents];
   const dump = JSON.stringify(
     next.map((a) => [a.task, a.column, a.state, a.detail, a.kind, a.since]),
   );

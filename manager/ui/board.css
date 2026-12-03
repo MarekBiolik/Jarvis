@@ -33,9 +33,7 @@
 
 .board-lane-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px 14px;
   padding: 4px 8px 2px;
   border-bottom: 1px solid var(--g700);
 }
@@ -46,12 +44,6 @@
   letter-spacing: 0.18em;
   color: var(--accent);
   text-transform: uppercase;
-}
-
-.board-lane-sub {
-  margin: 0;
-  font: 400 0.72rem/1.2 var(--mono);
-  color: var(--g500);
 }
 
 .board-lane-watch .board-lane-title {
