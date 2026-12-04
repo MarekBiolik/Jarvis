@@ -4,11 +4,12 @@ import {
 } from "../lib/chat-contract.js";
 import { apiJson, wsUrl } from "../lib/http.js";
 import {
-  applyLiveEvent,
+  agentKey,
   decisionsFromSnapshot,
   eventsToMessages,
   isSdkSession,
-  mergeMessagesById,
+  mergeEventsById,
+  primaryStreaming,
 } from "../lib/sdk-chat-map.js";
 
 /**
@@ -32,10 +33,15 @@ export function createSdkChatClient({
   let model = emptyChatModel();
   let socket = null;
   let socketKey = null;
+  let socketSessionId = null;
+  let socketGeneration = null;
   let sawReady = false;
+  /** @type {object[]} raw SDK events, deduped by event.id */
+  let rawEvents = [];
   let knownEventIds = new Set();
   let viewingArchiveId = null;
   let targetMeta = null;
+  let cardPreview = false;
 
   function emit() {
     for (const fn of listeners) fn(model);
@@ -46,10 +52,61 @@ export function createSdkChatClient({
     emit();
   }
 
-  function rememberIds(messages) {
-    for (const m of messages ?? []) {
-      if (m?.id) knownEventIds.add(String(m.id));
+  function rebuildTranscript() {
+    const messages = eventsToMessages(rawEvents);
+    const streamingByAgent = new Map();
+    for (const event of rawEvents) {
+      if (event?.type !== "assistant.message_delta") continue;
+      const aKey = agentKey(event.agentId);
+      streamingByAgent.set(
+        aKey,
+        (streamingByAgent.get(aKey) ?? "") + String(event.data?.deltaContent ?? ""),
+      );
     }
+    // Drop streams that already have a final assistant.message for that agent after last delta.
+    // eventsToMessages already folds completed turns; strip streaming bubbles that were finalized.
+    const finals = new Set();
+    for (const event of rawEvents) {
+      if (event?.type === "assistant.message") finals.add(agentKey(event.agentId));
+    }
+    // Recompute open streams: deltas after the last final for that agent.
+    const open = new Map();
+    const lastFinalIndex = new Map();
+    rawEvents.forEach((event, i) => {
+      if (event?.type === "assistant.message") {
+        lastFinalIndex.set(agentKey(event.agentId), i);
+      }
+    });
+    rawEvents.forEach((event, i) => {
+      if (event?.type !== "assistant.message_delta") return;
+      const aKey = agentKey(event.agentId);
+      const after = lastFinalIndex.has(aKey) ? i > lastFinalIndex.get(aKey) : true;
+      if (!after) return;
+      open.set(aKey, (open.get(aKey) ?? "") + String(event.data?.deltaContent ?? ""));
+    });
+    void streamingByAgent;
+    void finals;
+    const filtered = messages.filter((m) => !m.streaming);
+    return {
+      messages: filtered,
+      streaming: primaryStreaming(open),
+    };
+  }
+
+  function ingestEvents(incoming) {
+    const list = Array.isArray(incoming) ? incoming : incoming ? [incoming] : [];
+    const fresh = [];
+    for (const event of list) {
+      if (!event || typeof event !== "object") continue;
+      const eid = event.id != null ? String(event.id) : null;
+      if (!eid) continue;
+      if (knownEventIds.has(eid)) continue;
+      knownEventIds.add(eid);
+      fresh.push(event);
+    }
+    if (!fresh.length) return false;
+    rawEvents = mergeEventsById(rawEvents, fresh);
+    return true;
   }
 
   function closeSocket() {
@@ -66,6 +123,8 @@ export function createSdkChatClient({
     }
     socket = null;
     socketKey = null;
+    socketSessionId = null;
+    socketGeneration = null;
     sawReady = false;
   }
 
@@ -76,7 +135,9 @@ export function createSdkChatClient({
         !viewingArchiveId &&
         model.status === "ready" &&
         sawReady &&
-        socket,
+        socket &&
+        socketSessionId === model.session.id &&
+        String(socketGeneration ?? "") === String(model.session.generation ?? ""),
     );
   }
 
@@ -113,12 +174,14 @@ export function createSdkChatClient({
       return;
     }
     if (data.type === "ready") {
+      if (data.sessionId != null && model.session?.id && String(data.sessionId) !== String(model.session.id)) {
+        return;
+      }
       sawReady = true;
       const patch = {
         status: model.session?.readOnly ? "readonly" : "ready",
         error: null,
       };
-      // historyCursor from ready only when HTTP did not already set a cursor.
       if (
         model.olderCursor == null &&
         data.historyCursor != null &&
@@ -130,44 +193,27 @@ export function createSdkChatClient({
       return;
     }
     if (data.type === "snapshot") {
-      // Flat snapshot frame: fields live on the frame itself.
       const { type: _t, ...fields } = data;
       applySnapshot(fields, token);
       return;
     }
     if (data.type === "event") {
       const event = data.event;
-      if (!event || typeof event !== "object") return;
-      const eid = event.id != null ? String(event.id) : null;
-      // Known ids from HTTP history must not double-paint (except stream finish).
-      if (
-        eid &&
-        knownEventIds.has(eid) &&
-        event.type !== "assistant.message_delta" &&
-        !(event.type === "assistant.message" && model.streaming?.id === eid)
-      ) {
-        return;
-      }
-      const applied = applyLiveEvent(event, {
-        messages: model.messages,
-        streaming: model.streaming,
-      });
-      if (applied.error) {
+      if (!ingestEvents([event])) return;
+      const { messages, streaming } = rebuildTranscript();
+      if (event?.type === "session.error") {
         setModel({
           status: "error",
-          error: applied.error,
-          messages: applied.messages,
-          streaming: applied.streaming,
+          error: {
+            code: "session_error",
+            message: event.data?.message ?? "Session error",
+          },
+          messages,
+          streaming,
         });
         return;
       }
-      if (eid && event.type !== "assistant.message_delta") {
-        knownEventIds.add(eid);
-      }
-      setModel({
-        messages: applied.messages,
-        streaming: applied.streaming,
-      });
+      setModel({ messages, streaming });
       return;
     }
     if (data.type === "error") {
@@ -215,6 +261,8 @@ export function createSdkChatClient({
     try {
       socket = new WebSocketImpl(`${wsUrl(paths.ws)}?${qs}`);
       socketKey = `${cardKey}:${session.id}:${session.generation ?? ""}`;
+      socketSessionId = session.id;
+      socketGeneration = session.generation ?? null;
       const keyAtConnect = socketKey;
       socket.onopen = () => {
         if (!gate.isCurrent(token) || socketKey !== keyAtConnect) return;
@@ -267,8 +315,18 @@ export function createSdkChatClient({
     };
   }
 
-  function workflowCaps(target) {
+  function isPreviewCard(card) {
+    if (!card) return false;
+    if (card.retained === true) return true;
+    if (card.assigned === null || card.assigned === undefined) return true;
+    return false;
+  }
+
+  function workflowCaps(target, preview) {
     const wf = target.workflow ?? {};
+    if (preview) {
+      return { createSession: false, resumeSession: false, simulation: false };
+    }
     return {
       createSession: wf.create === true,
       resumeSession: wf.resume === true,
@@ -276,34 +334,63 @@ export function createSdkChatClient({
     };
   }
 
+  function resetEvents() {
+    rawEvents = [];
+    knownEventIds = new Set();
+  }
+
   async function loadArchive(sessionId, token) {
     viewingArchiveId = sessionId;
     closeSocket();
-    knownEventIds = new Set();
+    resetEvents();
     const histQs = new URLSearchParams({
       key: cardKey,
       session: sessionId,
     });
-    const history = await apiJson(`${paths.history}?${histQs}`);
-    if (!gate.isCurrent(token)) return;
-    const mapped = eventsToMessages(history.events ?? []);
-    rememberIds(mapped);
-    setModel({
-      status: "readonly",
-      session: {
-        ...(model.session ?? {}),
-        id: sessionId,
-        readOnly: true,
-        agentId: sessionId,
-        generation: null,
-        status: "archived",
-      },
-      messages: mapped,
-      olderCursor: null,
-      decisions: [],
-      streaming: null,
-      error: null,
-    });
+    try {
+      const history = await apiJson(`${paths.history}?${histQs}`);
+      if (!gate.isCurrent(token)) return;
+      ingestEvents(history.events ?? []);
+      const { messages, streaming } = rebuildTranscript();
+      const olderCursor = history.hasMore
+        ? history.cursor ?? "more"
+        : history.cursor ?? null;
+      setModel({
+        status: "readonly",
+        session: {
+          ...(model.session ?? {}),
+          id: sessionId,
+          readOnly: true,
+          agentId: sessionId,
+          generation: null,
+          status: "archived",
+          chat_available: false,
+        },
+        messages,
+        streaming,
+        olderCursor,
+        decisions: [],
+        error: null,
+        capabilities: {
+          ...model.capabilities,
+          createSession: false,
+          resumeSession: false,
+        },
+      });
+    } catch (err) {
+      if (!gate.isCurrent(token)) return;
+      setModel({
+        status: "error",
+        messages: [],
+        streaming: null,
+        olderCursor: null,
+        decisions: [],
+        error: {
+          code: err.code || "history_unavailable",
+          message: err.message || String(err),
+        },
+      });
+    }
   }
 
   async function loadTargetAndHistory(token) {
@@ -313,7 +400,7 @@ export function createSdkChatClient({
       return;
     }
     viewingArchiveId = null;
-    knownEventIds = new Set();
+    resetEvents();
     setModel({
       ...emptyChatModel(),
       draftKey: cardKey,
@@ -330,6 +417,7 @@ export function createSdkChatClient({
       if (!gate.isCurrent(token)) return;
       targetMeta = target;
       const card = target.card ?? {};
+      cardPreview = isPreviewCard(card);
       const session = mapSession(target.session);
       const hostSessions = Array.isArray(target.session_host?.sessions)
         ? target.session_host.sessions
@@ -344,10 +432,13 @@ export function createSdkChatClient({
           phase: card.phase ?? null,
           project: card.project ?? null,
           repository: card.repository ?? null,
+          assigned: card.assigned === true ? true : card.assigned === false ? false : null,
+          retained: card.retained === true,
+          preview: cardPreview,
         },
         session,
         hostSessions,
-        capabilities: workflowCaps(target),
+        capabilities: workflowCaps(target, cardPreview),
         error: null,
       };
 
@@ -357,7 +448,6 @@ export function createSdkChatClient({
       }
 
       if (session.chat_available === false) {
-        // History may still be readable; no socket.
         const histQs = new URLSearchParams({
           key: cardKey,
           session: session.id,
@@ -365,28 +455,35 @@ export function createSdkChatClient({
         if (session.generation != null) {
           histQs.set("generation", String(session.generation));
         }
-        let messages = [];
         try {
           const history = await apiJson(`${paths.history}?${histQs}`);
           if (!gate.isCurrent(token)) return;
-          messages = eventsToMessages(history.events ?? []);
-          rememberIds(messages);
-        } catch {
-          /* empty transcript */
+          ingestEvents(history.events ?? []);
+          const { messages, streaming } = rebuildTranscript();
+          setModel({
+            ...base,
+            status: "readonly",
+            messages,
+            streaming,
+            olderCursor: history.hasMore ? history.cursor ?? null : history.cursor ?? null,
+            decisions: [],
+            error: null,
+          });
+        } catch (err) {
+          if (!gate.isCurrent(token)) return;
+          setModel({
+            ...base,
+            status: "error",
+            messages: [],
+            streaming: null,
+            olderCursor: null,
+            decisions: [],
+            error: {
+              code: err.code || "history_unavailable",
+              message: err.message || String(err),
+            },
+          });
         }
-        setModel({
-          ...base,
-          status: session.readOnly ? "readonly" : "unavailable",
-          messages,
-          olderCursor: null,
-          decisions: [],
-          error: session.readOnly
-            ? null
-            : {
-                code: "chat_unavailable",
-                message: "Chat is not available for this session",
-              },
-        });
         return;
       }
 
@@ -412,8 +509,8 @@ export function createSdkChatClient({
       }
       const history = await apiJson(`${paths.history}?${histQs}`);
       if (!gate.isCurrent(token)) return;
-      const mapped = eventsToMessages(history.events ?? []);
-      rememberIds(mapped);
+      ingestEvents(history.events ?? []);
+      const { messages, streaming } = rebuildTranscript();
       const olderCursor = history.hasMore
         ? history.cursor ?? "more"
         : history.cursor ?? null;
@@ -421,10 +518,10 @@ export function createSdkChatClient({
       setModel({
         ...base,
         status: "connecting",
-        messages: mapped,
+        messages,
+        streaming,
         olderCursor,
         decisions: [],
-        streaming: null,
       });
       connectSocket(token);
     } catch (err) {
@@ -461,7 +558,7 @@ export function createSdkChatClient({
     async selectSession(sessionId) {
       if (!cardKey || !sessionId) return model;
       const token = gate.bump();
-      const activeId = targetMeta?.session?.id ?? model.session?.id;
+      const activeId = targetMeta?.session?.id;
       if (sessionId === activeId) {
         viewingArchiveId = null;
         await loadTargetAndHistory(token);
@@ -470,12 +567,10 @@ export function createSdkChatClient({
       await loadArchive(String(sessionId), token);
       return model;
     },
-    /** Soft refresh: board polling must not call this for SDK. */
     async refresh() {
       return model;
     },
     async reconnect() {
-      // Re-fetch target for a fresh generation before opening the socket.
       const token = gate.bump();
       closeSocket();
       if (!cardKey) return model;
@@ -488,24 +583,35 @@ export function createSdkChatClient({
     },
     async loadOlder() {
       if (!model.olderCursor || !cardKey || !model.session?.id) return model;
-      if (viewingArchiveId) return model;
       const token = gate.current();
       const qs = new URLSearchParams({
         key: cardKey,
         session: model.session.id,
         cursor: model.olderCursor,
       });
-      if (model.session.generation != null) {
+      // Archive and preview history never send active-session generation.
+      if (!viewingArchiveId && model.session.generation != null && !model.session.readOnly) {
         qs.set("generation", String(model.session.generation));
       }
-      const history = await apiJson(`${paths.history}?${qs}`);
-      if (!gate.isCurrent(token)) return model;
-      const older = eventsToMessages(history.events ?? []);
-      rememberIds(older);
-      setModel({
-        messages: mergeMessagesById(older, model.messages),
-        olderCursor: history.hasMore ? history.cursor ?? null : null,
-      });
+      try {
+        const history = await apiJson(`${paths.history}?${qs}`);
+        if (!gate.isCurrent(token)) return model;
+        ingestEvents(history.events ?? []);
+        const { messages, streaming } = rebuildTranscript();
+        setModel({
+          messages,
+          streaming,
+          olderCursor: history.hasMore ? history.cursor ?? null : null,
+        });
+      } catch (err) {
+        if (!gate.isCurrent(token)) return model;
+        setModel({
+          error: {
+            code: err.code || "history_unavailable",
+            message: err.message || String(err),
+          },
+        });
+      }
       return model;
     },
     async sendMessage(text) {
@@ -514,6 +620,18 @@ export function createSdkChatClient({
     },
     async respondDecision(payload) {
       const { requestId } = payload;
+      const paintedSessionId =
+        payload.sessionId != null && String(payload.sessionId).trim() !== ""
+          ? String(payload.sessionId)
+          : null;
+      if (!paintedSessionId) {
+        return {
+          ok: false,
+          keptOpen: true,
+          requestId,
+          error: { code: "session_required", message: "Decision sessionId is required" },
+        };
+      }
       const decision = model.decisions.find((d) => d.requestId === requestId);
       if (!decision) {
         return {
@@ -523,13 +641,26 @@ export function createSdkChatClient({
           error: { code: "unknown_request", message: "Decision is no longer active" },
         };
       }
-      const sessionId = decision.sessionId || model.session?.id;
-      if (!sessionId || sessionId !== model.session?.id || viewingArchiveId) {
+      if (decision.sessionId && String(decision.sessionId) !== paintedSessionId) {
         return {
           ok: false,
           keptOpen: true,
           requestId,
-          error: { code: "session_mismatch", message: "Session changed" },
+          error: { code: "session_mismatch", message: "Decision belongs to another session" },
+        };
+      }
+      if (
+        !model.session?.id ||
+        paintedSessionId !== String(model.session.id) ||
+        viewingArchiveId ||
+        paintedSessionId !== String(socketSessionId ?? "") ||
+        String(socketGeneration ?? "") !== String(model.session.generation ?? "")
+      ) {
+        return {
+          ok: false,
+          keptOpen: true,
+          requestId,
+          error: { code: "session_mismatch", message: "Session or generation changed" },
         };
       }
       try {
@@ -599,7 +730,7 @@ export function createSdkChatClient({
       }
     },
     async createSession({ tier = "standard", requestId = `req-${Date.now()}` } = {}) {
-      if (!model.capabilities?.createSession) {
+      if (!model.capabilities?.createSession || cardPreview) {
         return {
           ok: false,
           error: { code: "create_disabled", message: "Create session is not available" },
@@ -622,7 +753,7 @@ export function createSdkChatClient({
       return { ok: true };
     },
     async resumeSession() {
-      if (!model.capabilities?.resumeSession) {
+      if (!model.capabilities?.resumeSession || cardPreview) {
         return {
           ok: false,
           error: { code: "resume_disabled", message: "Resume session is not available" },

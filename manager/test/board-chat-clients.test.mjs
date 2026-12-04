@@ -6,7 +6,12 @@ import { createSdkChatClient } from "../ui/clients/sdk-chat.js";
 import { createGenerationGate } from "../ui/lib/chat-contract.js";
 import { renderMarkdown } from "../ui/lib/chat-markdown.js";
 import { createFixtureServer } from "../src/fixture-ui-server.mjs";
-import { mergeMessagesById } from "../ui/lib/sdk-chat-map.js";
+import {
+  eventsToMessages,
+  mergeEventsById,
+  mergeMessagesById,
+} from "../ui/lib/sdk-chat-map.js";
+import { normalizeBoardPayload } from "../ui/lib/board-contract.js";
 
 describe("local board client", () => {
   it("surfaces fetch failure instead of empty cards", async () => {
@@ -217,9 +222,18 @@ describe("fixture board/chat SDK", () => {
       const board = await fetch(`${base}/api/subtasks`).then((r) => r.json());
       const twins = board.cards.filter((c) => c.task === "PROJ-123");
       assert.equal(twins.length, 2);
-      assert.equal(twins.every((c) => c.assigned !== true), true);
+      assert.equal(twins.every((c) => c.assigned === null), true);
       assert.equal(twins[0].key, "board/PROJ-123/api");
+      assert.equal(twins[0].phase, "implement");
       assert.equal(twins[1].key, "board/PROJ-123/docs");
+      assert.equal(twins[1].phase, "verification");
+      const retained = board.cards.find((c) => c.retained === true);
+      assert.equal(retained?.phase, "pr-maintain");
+      assert.equal(retained?.assigned, false);
+
+      const normalized = normalizeBoardPayload(board);
+      assert.equal(normalized.payload.cards.find((c) => c.key === twins[0].key).assigned, null);
+      assert.equal(normalized.payload.cards.find((c) => c.key === retained.key).retained, true);
 
       const a = await fetch(
         `${base}/api/chat/target?key=${encodeURIComponent("board/PROJ-123/api")}`,
@@ -233,7 +247,7 @@ describe("fixture board/chat SDK", () => {
       assert.equal(a.session.backend, "sdk");
       assert.equal(a.session_host.backend, undefined);
       assert.equal(a.workflow.create, false);
-      assert.equal(a.workflow.resume, true);
+      assert.equal(a.workflow.resume, false);
 
       const noPause = board.cards.find((c) => c.key === "board/PROJ-123/docs");
       assert.deepEqual(noPause.actions, []);
@@ -254,6 +268,16 @@ describe("fixture board/chat SDK", () => {
       assert.equal(history.events[0].type, "user.message");
       assert.equal(typeof history.events[0].data.content, "string");
       assert.ok(a.session_host.sessions.some((s) => s.id === "session-a-archive"));
+
+      const archive = await fetch(
+        `${base}/api/chat/history?key=${encodeURIComponent("board/PROJ-123/api")}&session=session-a-archive`,
+      ).then((r) => r.json());
+      assert.equal(archive.hasMore, true);
+      assert.equal(archive.cursor, "older");
+      const archiveOlder = await fetch(
+        `${base}/api/chat/history?key=${encodeURIComponent("board/PROJ-123/api")}&session=session-a-archive&cursor=older`,
+      ).then((r) => r.json());
+      assert.ok((archiveOlder.events ?? []).length > 0);
     } finally {
       server.close();
     }
@@ -347,10 +371,10 @@ describe("fixture board/chat SDK", () => {
       await pendingA;
       assert.equal(chat.getModel().session.id, "session-b");
       assert.equal(
-        chat.getModel().messages.some((m) => m.id === "from-a"),
+        chat.getModel().messages.some((m) => String(m.text) === "A"),
         false,
       );
-      assert.equal(chat.getModel().messages[0]?.id, "from-b");
+      assert.equal(chat.getModel().messages[0]?.text, "B");
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -366,5 +390,26 @@ describe("fixture board/chat SDK", () => {
     );
     assert.equal(merged.length, 2);
     assert.equal(merged.find((m) => m.id === "1").text, "a-live");
+  });
+
+  it("composes assistant stream across distinct event ids per agent", () => {
+    const events = [
+      { id: "evt-11", type: "assistant.message_delta", data: { deltaContent: "Pier" } },
+      { id: "evt-12", type: "assistant.message_delta", data: { deltaContent: "wszy" } },
+      {
+        id: "evt-sub-1",
+        type: "assistant.message_delta",
+        agentId: "sub",
+        data: { deltaContent: "Other" },
+      },
+      { id: "evt-13", type: "assistant.message", data: { content: "Pierwszy" } },
+    ];
+    const merged = mergeEventsById(events, [
+      { id: "evt-11", type: "assistant.message_delta", data: { deltaContent: "Pier" } },
+    ]);
+    assert.equal(merged.length, 4);
+    const messages = eventsToMessages(merged);
+    assert.equal(messages.find((m) => m.text === "Pierwszy")?.role, "agent");
+    assert.equal(messages.some((m) => m.streaming && m.text === "Other"), true);
   });
 });

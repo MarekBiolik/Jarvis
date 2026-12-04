@@ -57,16 +57,26 @@ function pauseAction(card) {
   return (card.actions ?? []).find((a) => a.id === "pause") ?? null;
 }
 
+/** Where a mine-phase card sits: confirmed Mine, read-only preview, or hidden. */
+function mineLane(card) {
+  if (!MINE_IDS.has(card.phase)) return null;
+  if (card.assigned === true && card.retained !== true) return "mine";
+  if (card.assigned === null || card.retained === true) return "preview";
+  return null;
+}
+
 function cardToAgent(card) {
   const state = card.activity?.state || "idle";
   const sinceMs = Date.parse(card.activity?.since ?? card.updatedAt ?? 0);
   const session = (card.sessions ?? []).find((s) => !s.ended) ?? card.sessions?.[0];
   const kind = card.kind || providerKind(session?.provider);
-  const pause = pauseAction(card);
+  const lane = WATCH_IDS.has(card.phase) ? "watch" : mineLane(card);
+  const preview = lane === "preview";
+  // Preview is read-only: never surface write actions.
+  const pause = preview ? null : pauseAction(card);
   const holdOff = pause
     ? Boolean(pause.holdNext) || pause.label === "Resume"
     : state === "hold";
-  const assigned = card.assigned === true;
   const column = card.phase;
   return {
     key: card.key,
@@ -81,13 +91,16 @@ function cardToAgent(card) {
     column_tint: COLUMN_TINT[column] ?? null,
     holdNext: holdOff,
     phase: card.phase,
-    assigned,
+    assigned: card.assigned === true ? true : card.assigned === false ? false : null,
+    retained: card.retained === true,
+    lane,
+    preview,
     project: card.project || "—",
     repo: card.repository || card.project || "—",
     subtask: cardLabel(card),
     issueUrl: typeof card.jira_url === "string" ? card.jira_url : null,
     pr: prBadge(card.pr),
-    actions: card.actions ?? [],
+    actions: preview ? [] : card.actions ?? [],
     pause,
     demo: Boolean(card.demo),
   };
@@ -126,6 +139,16 @@ function syncCardChrome(rec) {
       }
     }
   }
+
+  if (rec.unverifiedEl) {
+    const show = Boolean(a.preview);
+    rec.unverifiedEl.hidden = !show;
+    if (show) {
+      rec.unverifiedEl.textContent = "przypisanie niesprawdzone";
+    }
+  }
+  rec.wrap.classList.toggle("preview", Boolean(a.preview));
+  rec.wrap.classList.toggle("retained", Boolean(a.retained));
 
   const btn = rec.pauseBtn;
   if (!btn) return;
@@ -177,6 +200,7 @@ function ensureCard(agent) {
       <span class="card-repo"></span>
     </header>
     <a class="card-subtask"></a>
+    <p class="card-unverified" hidden></p>
     <div class="card-stage">
       <canvas class="agent-canvas" width="200" height="190"></canvas>
     </div>
@@ -236,6 +260,7 @@ function ensureCard(agent) {
     projectEl: el.querySelector(".card-project"),
     repoEl: el.querySelector(".card-repo"),
     subtaskEl: el.querySelector(".card-subtask"),
+    unverifiedEl: el.querySelector(".card-unverified"),
     badgeEl: el.querySelector(".card-badge"),
     agent,
     column: agent.column,
@@ -326,13 +351,22 @@ function statusBanner() {
   return null;
 }
 
-function renderBoardDom() {
-  if (!boardEl) return;
-  const byCol = Object.fromEntries(ALL_COLUMNS.map((c) => [c.id, []]));
+function laneByCol(laneId, columns) {
+  const byCol = Object.fromEntries(columns.map((c) => [c.id, []]));
   for (const a of agents) {
+    if (a.lane !== laneId) continue;
     if (!byCol[a.column]) byCol[a.column] = [];
     byCol[a.column].push(a);
   }
+  return byCol;
+}
+
+function renderBoardDom() {
+  if (!boardEl) return;
+  const mineByCol = laneByCol("mine", MINE_COLUMNS);
+  const previewByCol = laneByCol("preview", MINE_COLUMNS);
+  const watchByCol = laneByCol("watch", WATCH_COLUMNS);
+  const hasPreview = agents.some((a) => a.lane === "preview");
 
   const frag = document.createDocumentFragment();
   const banner = statusBanner();
@@ -343,9 +377,24 @@ function renderBoardDom() {
       id: "mine",
       title: "MINE",
       columns: MINE_COLUMNS,
-      byCol,
+      byCol: mineByCol,
     }),
   );
+
+  if (hasPreview) {
+    const previewSplit = document.createElement("div");
+    previewSplit.className = "board-split";
+    previewSplit.setAttribute("aria-hidden", "true");
+    frag.appendChild(previewSplit);
+    frag.appendChild(
+      buildLane({
+        id: "preview",
+        title: "PREVIEW",
+        columns: MINE_COLUMNS,
+        byCol: previewByCol,
+      }),
+    );
+  }
 
   const split = document.createElement("div");
   split.className = "board-split";
@@ -357,7 +406,7 @@ function renderBoardDom() {
       id: "watch",
       title: "WATCH",
       columns: WATCH_COLUMNS,
-      byCol,
+      byCol: watchByCol,
     }),
   );
 
@@ -416,9 +465,7 @@ export function updateBoard(state, selected) {
   const next = rawCards
     .filter((c) => {
       if (WATCH_IDS.has(c.phase)) return true;
-      // Mine columns only for explicitly assigned cards.
-      if (MINE_IDS.has(c.phase)) return c.assigned === true;
-      return false;
+      return mineLane(c) != null;
     })
     .map(cardToAgent);
   const dump = JSON.stringify(
@@ -428,6 +475,9 @@ export function updateBoard(state, selected) {
       next.map((a) => [
         a.key,
         a.column,
+        a.lane,
+        a.assigned,
+        a.retained,
         a.state,
         a.kind,
         a.holdNext,

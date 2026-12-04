@@ -27,13 +27,19 @@ try {
     twins.every((c) => c.key.startsWith("board/")),
   );
   check(
-    "fixture cards are unassigned",
-    twins.every((c) => c.assigned !== true),
+    "assignment unchecked",
+    twins.every((c) => c.assigned === null),
+  );
+  check(
+    "real mine phases",
+    twins[0].phase === "implement" && twins[1].phase === "verification",
   );
   check(
     "no invented actions",
     twins.every((c) => Array.isArray(c.actions) && c.actions.length === 0),
   );
+  const retained = board.cards.find((c) => c.retained === true);
+  check("retained card present", retained?.phase === "pr-maintain" && retained?.assigned === false);
 
   const unsupported = await fetch(
     `${base}/api/board/cards/${encodeURIComponent(keyB)}/actions/pause`,
@@ -51,8 +57,8 @@ try {
   check("session backend sdk", a.session?.backend === "sdk");
   check("session_host has no backend", a.session_host?.backend === undefined);
   check("generation present", a.session.generation != null);
-  check("workflow.create explicit", a.workflow?.create === false);
-  check("workflow.resume explicit", a.workflow?.resume === true);
+  check("workflow.create off on preview", a.workflow?.create === false);
+  check("workflow.resume off on preview", a.workflow?.resume === false);
 
   const history = await fetch(
     `${base}/api/chat/history?key=${encodeURIComponent(keyA)}&session=${encodeURIComponent(a.session.id)}&generation=${a.session.generation}`,
@@ -62,6 +68,10 @@ try {
   check(
     "event shape id/type/data",
     history.events.every((e) => e.id && e.type && e.data),
+  );
+  check(
+    "distinct event ids",
+    new Set(history.events.map((e) => e.id)).size === history.events.length,
   );
   check(
     "diff in transcript",
@@ -76,13 +86,19 @@ try {
   const archive = await fetch(
     `${base}/api/chat/history?key=${encodeURIComponent(keyA)}&session=session-a-archive`,
   ).then((r) => r.json());
-  check("archive uses archive id", (archive.events ?? []).some((e) => e.id === "arch-1"));
+  check("archive page 1", (archive.events ?? []).some((e) => e.id === "arch-1"));
+  check("archive hasMore", archive.hasMore === true);
+  const archiveOlder = await fetch(
+    `${base}/api/chat/history?key=${encodeURIComponent(keyA)}&session=session-a-archive&cursor=${encodeURIComponent(archive.cursor)}`,
+  ).then((r) => r.json());
+  check("archive page 2", (archiveOlder.events ?? []).length > 0);
 
   const ro = await fetch(
-    `${base}/api/chat/target?key=${encodeURIComponent("board/PROJ-200/default")}`,
+    `${base}/api/chat/target?key=${encodeURIComponent("board/PROJ-200/retained")}`,
   ).then((r) => r.json());
-  check("readonly session", ro.session?.readOnly === true);
-  check("readonly chat unavailable", ro.session?.chat_available === false);
+  check("retained target", ro.card?.retained === true);
+  check("retained chat unavailable", ro.session?.chat_available === false);
+  check("retained create off", ro.workflow?.create === false);
 
   const createDenied = await fetch(`${base}/api/chat/session/create`, {
     method: "POST",
@@ -101,15 +117,15 @@ try {
   });
   check("create rejects non standard/high tier", badTier.status === 400);
 
-  const created = await fetch(`${base}/api/chat/session/create`, {
+  const createDisabled = await fetch(`${base}/api/chat/session/create`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "X-Jarvis-Board": "1",
     },
     body: JSON.stringify({ key: keyB, tier: "standard", requestId: "r1" }),
-  }).then((r) => r.json());
-  check("create with intent", Boolean(created.session?.id));
+  });
+  check("create disabled on preview card", createDisabled.status === 403);
 
   const rotated = await fetch(`${base}/api/fixture/rotate-session`, {
     method: "POST",

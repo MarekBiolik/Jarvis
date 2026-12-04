@@ -3,8 +3,34 @@ import { normalizeMessage, normalizeDecision } from "./chat-contract.js";
 /**
  * Map SDK history/live events onto the shared chat transcript model.
  * Event shape: { id, type, data, agentId? }
+ * event.id identifies the event — not a transcript bubble or stream.
  */
 
+export function agentKey(agentId) {
+  return agentId == null || agentId === "" ? "" : String(agentId);
+}
+
+export function toolKey(agentId, toolCallId) {
+  return `${agentKey(agentId)}::${toolCallId}`;
+}
+
+/** Merge raw events by event.id; later copy wins; order follows first-seen then appends. */
+export function mergeEventsById(existing, incoming) {
+  const map = new Map();
+  const order = [];
+  for (const list of [existing ?? [], incoming ?? []]) {
+    for (const event of list) {
+      if (!event || typeof event !== "object") continue;
+      const id = event.id != null ? String(event.id) : null;
+      if (!id) continue;
+      if (!map.has(id)) order.push(id);
+      map.set(id, event);
+    }
+  }
+  return order.map((id) => map.get(id));
+}
+
+/** @deprecated transcript bubble merge — prefer mergeEventsById for SDK events */
 export function mergeMessagesById(existing, incoming) {
   const map = new Map();
   for (const m of existing ?? []) {
@@ -62,48 +88,67 @@ function permissionBody(req) {
 
 /**
  * Reduce a list of SDK events into transcript messages.
- * Handles deltas and tool start/complete across the same list.
+ * Deltas and finals with distinct event.id compose per agentKey.
+ * Tools update in place by (agentId, toolCallId).
  */
 export function eventsToMessages(events) {
-  const messages = new Map();
-  const streaming = new Map();
+  const messages = [];
+  /** @type {Map<string, { text: string, eventIds: string[] }>} */
+  const streams = new Map();
+  /** @type {Map<string, object>} */
   const tools = new Map();
+  /** stable transcript ids for completed assistant turns per agent */
+  const assistantSlot = new Map();
+
+  function pushOrReplace(msg) {
+    if (!msg?.id) return;
+    const idx = messages.findIndex((m) => m.id === msg.id);
+    if (idx >= 0) messages[idx] = msg;
+    else messages.push(msg);
+  }
 
   for (const [index, event] of (events ?? []).entries()) {
     if (!event || typeof event !== "object") continue;
     const type = event.type;
     const data = event.data ?? {};
-    const id = event.id != null ? String(event.id) : `evt-${index}`;
+    const eid = event.id != null ? String(event.id) : `evt-${index}`;
+    const aKey = agentKey(event.agentId);
 
     if (type === "user.message") {
       const msg = normalizeMessage(
-        { id, role: "user", text: data.content ?? "", agentId: event.agentId },
+        { id: `user:${eid}`, role: "user", text: data.content ?? "", agentId: event.agentId },
         index,
       );
-      if (msg) messages.set(id, msg);
+      if (msg) messages.push(msg);
       continue;
     }
     if (type === "assistant.message_delta") {
-      const prev = streaming.get(id) ?? "";
-      streaming.set(id, prev + String(data.deltaContent ?? ""));
+      const prev = streams.get(aKey) ?? { text: "", eventIds: [] };
+      prev.text += String(data.deltaContent ?? "");
+      prev.eventIds.push(eid);
+      streams.set(aKey, prev);
       continue;
     }
     if (type === "assistant.message") {
+      const partial = streams.get(aKey);
+      streams.delete(aKey);
       const text = data.content != null
         ? String(data.content)
-        : streaming.get(id) ?? "";
-      streaming.delete(id);
+        : partial?.text ?? "";
+      const slotId = assistantSlot.get(aKey) ?? `agent:${aKey || "main"}:${eid}`;
+      assistantSlot.set(aKey, slotId);
       const msg = normalizeMessage(
-        { id, role: "agent", text, agentId: event.agentId },
+        { id: slotId, role: "agent", text, agentId: event.agentId },
         index,
       );
-      if (msg) messages.set(id, msg);
+      if (msg) pushOrReplace(msg);
       continue;
     }
     if (type === "tool.execution_start") {
-      const toolCallId = String(data.toolCallId ?? id);
-      tools.set(toolCallId, {
-        id: toolCallId,
+      const toolCallId = String(data.toolCallId ?? eid);
+      const tk = toolKey(event.agentId, toolCallId);
+      const toolMsg = {
+        id: `tool:${tk}`,
         role: "tool",
         text: "",
         tool: {
@@ -112,144 +157,116 @@ export function eventsToMessages(events) {
           toolCallId,
         },
         agentId: event.agentId ?? null,
-      });
+      };
+      tools.set(tk, toolMsg);
+      pushOrReplace(toolMsg);
       continue;
     }
     if (type === "tool.execution_complete") {
-      const toolCallId = String(data.toolCallId ?? id);
-      const prev = tools.get(toolCallId) ?? {
-        id: toolCallId,
+      const toolCallId = String(data.toolCallId ?? eid);
+      const tk = toolKey(event.agentId, toolCallId);
+      const prev = tools.get(tk) ?? {
+        id: `tool:${tk}`,
         role: "tool",
         text: "",
         tool: { name: "tool", status: "running", toolCallId },
+        agentId: event.agentId ?? null,
       };
-      prev.tool = {
-        ...prev.tool,
-        status: data.error ? "error" : "ok",
-        error: Boolean(data.error),
+      const toolMsg = {
+        ...prev,
+        tool: {
+          ...prev.tool,
+          name: prev.tool?.name ?? data.toolName ?? "tool",
+          status: data.error ? "error" : "ok",
+          toolCallId,
+          error: Boolean(data.error),
+        },
+        text: data.error
+          ? String(data.errorMessage ?? data.message ?? "Tool failed")
+          : String(data.result ?? data.message ?? prev.text ?? ""),
+        agentId: event.agentId ?? prev.agentId ?? null,
       };
-      prev.text = data.error
-        ? String(data.errorMessage ?? data.message ?? "Tool failed")
-        : String(data.result ?? data.message ?? prev.text ?? "");
-      if (event.agentId) prev.agentId = event.agentId;
-      tools.set(toolCallId, prev);
+      tools.set(tk, toolMsg);
+      pushOrReplace(toolMsg);
       continue;
     }
     if (type === "session.error") {
       const msg = normalizeMessage(
-        { id, role: "system", text: data.message ?? "Session error" },
+        { id: `sys:${eid}`, role: "system", text: data.message ?? "Session error" },
         index,
       );
-      if (msg) messages.set(id, msg);
+      if (msg) messages.push(msg);
     }
   }
 
-  for (const [id, text] of streaming) {
-    if (!messages.has(id)) {
-      messages.set(id, normalizeMessage({ id, role: "agent", text, streaming: true }));
-    }
+  for (const [aKey, partial] of streams) {
+    const slotId = `stream:${aKey || "main"}`;
+    pushOrReplace(
+      normalizeMessage({
+        id: slotId,
+        role: "agent",
+        text: partial.text,
+        streaming: true,
+        agentId: aKey || null,
+      }),
+    );
   }
-  for (const [toolCallId, toolMsg] of tools) {
-    messages.set(toolCallId, toolMsg);
-  }
-  return [...messages.values()].filter(Boolean);
+  return messages.filter(Boolean);
 }
 
 /**
- * Apply one live event onto messages + streaming state.
- * Returns { messages, streaming, error? }.
+ * Apply one live event. Prefer rebuilding from a full event list via eventsToMessages.
+ * Kept for incremental streaming UI: returns streaming bubble keyed by agent.
  */
-export function applyLiveEvent(event, { messages = [], streaming = null } = {}) {
+export function applyLiveEvent(event, { messages = [], streamingByAgent = null } = {}) {
+  const byAgent = streamingByAgent instanceof Map
+    ? new Map(streamingByAgent)
+    : new Map();
   if (!event || typeof event !== "object") {
-    return { messages, streaming };
+    return { messages, streamingByAgent: byAgent };
   }
   const type = event.type;
   const data = event.data ?? {};
-  const id = event.id != null ? String(event.id) : null;
+  const aKey = agentKey(event.agentId);
 
   if (type === "assistant.message_delta") {
-    const streamId = id ?? streaming?.id ?? "stream";
-    const prev = streaming?.id === streamId ? streaming.text : "";
+    const prev = byAgent.get(aKey) ?? "";
+    byAgent.set(aKey, prev + String(data.deltaContent ?? ""));
     return {
       messages,
-      streaming: { id: streamId, text: prev + String(data.deltaContent ?? "") },
+      streamingByAgent: byAgent,
+      streaming: {
+        id: `stream:${aKey || "main"}`,
+        text: byAgent.get(aKey),
+        agentId: event.agentId ?? null,
+      },
     };
   }
   if (type === "assistant.message") {
-    const msgId = id ?? streaming?.id;
-    const text = data.content != null
-      ? String(data.content)
-      : streaming?.id === msgId
-        ? streaming.text
-        : "";
-    const msg = normalizeMessage({
-      id: msgId,
-      role: "agent",
-      text,
-      agentId: event.agentId,
-    });
+    byAgent.delete(aKey);
+    const rebuilt = eventsToMessages([
+      // synthesize prior non-stream messages is hard; caller should rebuild from raw events
+    ]);
+    void rebuilt;
     return {
-      messages: mergeMessagesById(messages, msg ? [msg] : []),
-      streaming: streaming?.id === msgId ? null : streaming,
-    };
-  }
-  if (type === "user.message") {
-    const msg = normalizeMessage({
-      id,
-      role: "user",
-      text: data.content ?? "",
-      agentId: event.agentId,
-    });
-    return { messages: mergeMessagesById(messages, msg ? [msg] : []), streaming };
-  }
-  if (type === "tool.execution_start" || type === "tool.execution_complete") {
-    const toolCallId = String(data.toolCallId ?? id);
-    const others = messages.filter((m) => !(m.role === "tool" && m.id === toolCallId));
-    if (type === "tool.execution_start") {
-      return {
-        messages: [
-          ...others,
-          {
-            id: toolCallId,
-            role: "tool",
-            text: "",
-            tool: { name: data.toolName ?? "tool", status: "running", toolCallId },
-            agentId: event.agentId ?? null,
-          },
-        ],
-        streaming,
-      };
-    }
-    const prev = messages.find((m) => m.role === "tool" && m.id === toolCallId);
-    return {
-      messages: [
-        ...others,
-        {
-          id: toolCallId,
-          role: "tool",
-          text: data.error
-            ? String(data.errorMessage ?? data.message ?? "Tool failed")
-            : String(data.result ?? data.message ?? prev?.text ?? ""),
-          tool: {
-            name: prev?.tool?.name ?? data.toolName ?? "tool",
-            status: data.error ? "error" : "ok",
-            toolCallId,
-            error: Boolean(data.error),
-          },
-          agentId: event.agentId ?? prev?.agentId ?? null,
-        },
-      ],
-      streaming,
+      messages,
+      streamingByAgent: byAgent,
+      streaming: null,
+      finalizeAgent: aKey,
+      content: data.content != null ? String(data.content) : null,
+      agentId: event.agentId ?? null,
+      eventId: event.id != null ? String(event.id) : null,
     };
   }
   if (type === "session.error") {
     return {
       messages,
-      streaming,
+      streamingByAgent: byAgent,
+      streaming: null,
       error: { code: "session_error", message: data.message ?? "Session error" },
     };
   }
-  return { messages, streaming };
+  return { messages, streamingByAgent: byAgent };
 }
 
 export function eventToMessage(event, index = 0) {
@@ -325,4 +342,14 @@ export function decisionsFromSnapshot(snap, sessionId) {
 export function isSdkBackend(sessionOrHost) {
   if (sessionOrHost?.backend != null) return isSdkSession(sessionOrHost);
   return false;
+}
+
+/** Primary streaming bubble for the view (main agent, else first). */
+export function primaryStreaming(streamingByAgent) {
+  if (!(streamingByAgent instanceof Map) || streamingByAgent.size === 0) return null;
+  if (streamingByAgent.has("")) {
+    return { id: "stream:main", text: streamingByAgent.get(""), agentId: null };
+  }
+  const [aKey, text] = streamingByAgent.entries().next().value;
+  return { id: `stream:${aKey}`, text, agentId: aKey };
 }

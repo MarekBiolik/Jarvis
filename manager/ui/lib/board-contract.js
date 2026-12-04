@@ -75,7 +75,11 @@ function asCard(raw) {
     sessions: Array.isArray(raw.sessions) ? raw.sessions : [],
     kind: raw.kind ?? null,
     auto_dispatch: raw.auto_dispatch ?? null,
-    assigned: raw.assigned === true,
+    // true = confirmed Mine; false = confirmed not assigned; null = unchecked.
+    assigned:
+      raw.assigned === true ? true : raw.assigned === false ? false : null,
+    // Locally kept card — never invents confirmed assignment.
+    retained: raw.retained === true,
     task_subtask_count: Number(raw.task_subtask_count) || 1,
     updatedAt: raw.updatedAt ?? null,
     demo: Boolean(raw.demo),

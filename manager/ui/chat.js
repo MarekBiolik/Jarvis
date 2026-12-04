@@ -87,11 +87,12 @@ function streamingHtml(streaming) {
   return `<div class="bubble agent streaming" data-msg="${escapeHtml(streaming.id)}"><div class="md">${renderMarkdown(streaming.text)}</div></div>`;
 }
 
-function decisionCard(decision) {
+function decisionCard(decision, { disabled = false } = {}) {
   const err =
     ui.decisionError?.requestId === decision.requestId
       ? `<p class="chat-decide-error" role="alert">${escapeHtml(ui.decisionError.message)}</p>`
       : "";
+  const dis = disabled ? "disabled" : "";
   const base = `data-request-id="${escapeHtml(decision.requestId)}" data-session-id="${escapeHtml(decision.sessionId ?? "")}"`;
   if (decision.kind === "tool_consent") {
     return `<div class="chat-decide-card" ${base} data-kind="tool_consent" tabindex="-1">
@@ -100,8 +101,8 @@ function decisionCard(decision) {
       <div class="md">${renderMarkdown(decision.body)}</div>
       ${err}
       <div class="actions">
-        <button class="primary" type="button" data-decide-accept>Allow</button>
-        <button type="button" data-decide-reject>Deny</button>
+        <button class="primary" type="button" data-decide-accept ${dis}>Allow</button>
+        <button type="button" data-decide-reject ${dis}>Deny</button>
       </div>
     </div>`;
   }
@@ -110,12 +111,12 @@ function decisionCard(decision) {
     const options = (decision.options ?? [])
       .map(
         (opt) =>
-          `<button type="button" data-decide-choice="${escapeHtml(opt.id ?? opt)}">${escapeHtml(opt.label ?? opt)}</button>`,
+          `<button type="button" data-decide-choice="${escapeHtml(opt.id ?? opt)}" ${dis}>${escapeHtml(opt.label ?? opt)}</button>`,
       )
       .join("");
     const textField = decision.allowText
-      ? `<label class="chat-decide-field">Answer<textarea name="answer" rows="2">${escapeHtml(draft.answer ?? "")}</textarea></label>
-         <div class="actions"><button class="primary" type="button" data-decide-text>Send answer</button></div>`
+      ? `<label class="chat-decide-field">Answer<textarea name="answer" rows="2" ${dis}>${escapeHtml(draft.answer ?? "")}</textarea></label>
+         <div class="actions"><button class="primary" type="button" data-decide-text ${dis}>Send answer</button></div>`
       : "";
     return `<div class="chat-decide-card" ${base} data-kind="agent_question" tabindex="-1">
       <p class="kicker">Agent question</p>
@@ -132,11 +133,11 @@ function decisionCard(decision) {
     return `<div class="chat-decide-card" ${base} data-kind="form" tabindex="-1">
       <p class="kicker">Form</p>
       <p>${escapeHtml(decision.title)}</p>
-      ${fields}
+      <fieldset ${dis ? "disabled" : ""}>${fields}</fieldset>
       ${err}
       <div class="actions">
-        <button class="primary" type="button" data-decide-form>Submit</button>
-        <button type="button" data-decide-reject>Cancel</button>
+        <button class="primary" type="button" data-decide-form ${dis}>Submit</button>
+        <button type="button" data-decide-reject ${dis}>Cancel</button>
       </div>
     </div>`;
   }
@@ -145,11 +146,11 @@ function decisionCard(decision) {
     const actions = (decision.planActions ?? [])
       .map(
         (a) =>
-          `<button type="button" class="primary" data-decide-plan-action="${escapeHtml(a.id ?? a)}">${escapeHtml(a.label ?? a)}</button>`,
+          `<button type="button" class="primary" data-decide-plan-action="${escapeHtml(a.id ?? a)}" ${dis}>${escapeHtml(a.label ?? a)}</button>`,
       )
       .join("");
     const feedback = decision.allowFeedback
-      ? `<label class="chat-decide-field">Feedback<textarea name="feedback" rows="2">${escapeHtml(draft.feedback ?? "")}</textarea></label>`
+      ? `<label class="chat-decide-field">Feedback<textarea name="feedback" rows="2" ${dis}>${escapeHtml(draft.feedback ?? "")}</textarea></label>`
       : "";
     return `<div class="chat-decide-card" ${base} data-kind="plan" tabindex="-1">
       <p class="kicker">Plan</p>
@@ -158,8 +159,8 @@ function decisionCard(decision) {
       ${feedback}
       ${err}
       <div class="actions">
-        ${actions || `<button class="primary" type="button" data-decide-accept>Approve plan</button>`}
-        <button type="button" data-decide-reject>Reject</button>
+        ${actions || `<button class="primary" type="button" data-decide-accept ${dis}>Approve plan</button>`}
+        <button type="button" data-decide-reject ${dis}>Reject</button>
       </div>
     </div>`;
   }
@@ -168,8 +169,8 @@ function decisionCard(decision) {
     <div class="md">${renderMarkdown(decision.body)}</div>
     ${err}
     <div class="actions">
-      <button class="primary" type="button" data-decide-accept>Accept</button>
-      <button type="button" data-decide-reject>Reject</button>
+      <button class="primary" type="button" data-decide-accept ${dis}>Accept</button>
+      <button type="button" data-decide-reject ${dis}>Reject</button>
     </div>
   </div>`;
 }
@@ -311,9 +312,22 @@ export function renderChat(model) {
         : "Message the session or wait for a tick artifact."
     }</p>`;
 
-  const decisions = (model.decisions ?? []).map(decisionCard).join("");
   const readOnly = model.status === "readonly" || model.session?.readOnly;
-  const canSend = Boolean(model.session) && !readOnly && model.status !== "loading";
+  // Block composer/decisions until the session is writable (SDK: after ready).
+  const writeBlocked = new Set([
+    "loading",
+    "connecting",
+    "disconnected",
+    "error",
+    "unavailable",
+    "no_session",
+  ]);
+  const canSend =
+    Boolean(model.session) && !readOnly && !writeBlocked.has(model.status);
+  const canDecide = canSend;
+  const decisions = (model.decisions ?? [])
+    .map((d) => decisionCard(d, { disabled: !canDecide }))
+    .join("");
   const activeSessionId = model.session?.id;
   const sessionSwitch = (model.hostSessions ?? [])
     .map((s) => {

@@ -103,7 +103,7 @@ function createState() {
         task: "PROJ-123",
         title: "Export history CSV",
         subtask: "api",
-        phase: "analysis",
+        phase: "implement",
         project: "proj-a",
         repository: "repo-a",
         jira_url: "https://example.test/browse/PROJ-123",
@@ -111,7 +111,8 @@ function createState() {
         activity: { state: "waiting", since: now(), reason: "Needs input" },
         sessions: [{ id: "session-a", provider: "sdk" }],
         kind: "other",
-        assigned: false,
+        assigned: null,
+        retained: false,
         task_subtask_count: 2,
         actions: [],
         updatedAt: now(),
@@ -121,7 +122,7 @@ function createState() {
         task: "PROJ-123",
         title: "Export history CSV",
         subtask: "docs",
-        phase: "review",
+        phase: "verification",
         project: "proj-a",
         repository: "repo-a",
         jira_url: "https://example.test/browse/PROJ-123",
@@ -129,25 +130,27 @@ function createState() {
         activity: { state: "idle", since: now() },
         sessions: [{ id: "session-b", provider: "sdk" }],
         kind: "other",
-        assigned: false,
+        assigned: null,
+        retained: false,
         task_subtask_count: 2,
         actions: [],
         updatedAt: now(),
       },
       {
-        key: "board/PROJ-200/default",
+        key: "board/PROJ-200/retained",
         task: "PROJ-200",
-        title: "Archived spike",
+        title: "Kept without current assignment",
         subtask: "default",
-        phase: "review",
+        phase: "pr-maintain",
         project: "proj-a",
         repository: "repo-a",
         jira_url: null,
         pr: "https://example.test/repo-a/pull/3",
         activity: { state: "idle", since: now() },
-        sessions: [{ id: "session-ro", provider: "sdk", ended: true }],
+        sessions: [{ id: "session-retained", provider: "sdk", ended: true }],
         kind: "other",
         assigned: false,
+        retained: true,
         task_subtask_count: 1,
         actions: [],
         updatedAt: now(),
@@ -245,8 +248,9 @@ function createState() {
           ],
           plan: "1. Wire export\n2. Add tests\n3. Open PR via skill `pr`",
         },
+        // Preview cards: create/resume stay off even if a source later sends flags.
         create: false,
-        resume: true,
+        resume: false,
       },
       "board/PROJ-123/docs": {
         id: "session-b",
@@ -270,17 +274,17 @@ function createState() {
           plans: [],
           plan: null,
         },
-        create: true,
-        resume: true,
+        create: false,
+        resume: false,
       },
-      "board/PROJ-200/default": {
-        id: "session-ro",
+      "board/PROJ-200/retained": {
+        id: "session-retained",
         state: "idle",
         readOnly: true,
         backend: "sdk",
         chat_available: false,
         generation: 1,
-        hostSessions: [{ id: "session-ro" }],
+        hostSessions: [{ id: "session-retained" }],
         older: [],
         events: [
           sdkEvent("ro-1", "session.error", {
@@ -295,9 +299,17 @@ function createState() {
     archives: {
       "session-a-archive": {
         id: "session-a-archive",
+        older: Array.from({ length: 4 }, (_, i) =>
+          sdkEvent(`arch-old-${i + 1}`, "assistant.message", {
+            content: `Older archived note ${i + 1}.`,
+          }),
+        ),
         events: [
           sdkEvent("arch-1", "assistant.message", {
             content: "Archived turn from a prior generation.",
+          }),
+          sdkEvent("arch-2", "user.message", {
+            content: "Continue from the archive page.",
           }),
         ],
       },
@@ -415,7 +427,7 @@ function requestExists(session, requestId) {
 function streamReply(state, cardKey, text) {
   const session = state.sessions[cardKey];
   if (!session || session.readOnly) return;
-  const messageId = `stream-${Date.now()}`;
+  const stamp = Date.now();
   const parts = text.match(/.{1,18}/gs) || [text];
   session.snapshot.busy = true;
   broadcast(state, cardKey, { type: "snapshot", ...session.snapshot });
@@ -423,7 +435,10 @@ function streamReply(state, cardKey, text) {
   const tick = () => {
     if (i >= parts.length) {
       const full = parts.join("");
-      const event = sdkEvent(messageId, "assistant.message", { content: full });
+      // Final message gets its own event.id — distinct from every delta.
+      const event = sdkEvent(`evt-${stamp}-final`, "assistant.message", {
+        content: full,
+      });
       session.events.push(event);
       session.snapshot.busy = false;
       broadcast(state, cardKey, { type: "event", event });
@@ -432,7 +447,7 @@ function streamReply(state, cardKey, text) {
     }
     broadcast(state, cardKey, {
       type: "event",
-      event: sdkEvent(messageId, "assistant.message_delta", {
+      event: sdkEvent(`evt-${stamp}-d${i}`, "assistant.message_delta", {
         deltaContent: parts[i],
       }),
     });
@@ -608,14 +623,6 @@ export function createFixtureServer(state = createState()) {
         const resolved = resolveSession(state, key, sessionId);
         if (!resolved) {
           send(res, 404, { error: { code: "no_session", message: "No session" } });
-          return;
-        }
-        if (resolved.kind === "archive") {
-          send(res, 200, {
-            events: resolved.session.events,
-            cursor: null,
-            hasMore: false,
-          });
           return;
         }
         const session = resolved.session;
@@ -816,6 +823,10 @@ export function createFixtureServer(state = createState()) {
       historyTruncated: Boolean(session.older?.length),
       historyCursor: session.older?.length ? "older" : null,
     });
+    // Replay events already served over HTTP so the client can dedupe by event.id.
+    for (const event of session.events ?? []) {
+      client.send({ type: "event", event });
+    }
     client.send({ type: "snapshot", ...session.snapshot });
 
     client.onMessage((raw) => {
