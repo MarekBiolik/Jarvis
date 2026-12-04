@@ -1,11 +1,9 @@
-import {
-  normalizeBoardPayload,
-  withLocalActions,
-} from "../lib/board-contract.js";
+import { normalizeBoardPayload } from "../lib/board-contract.js";
 import { apiJson } from "../lib/http.js";
 
 /**
  * Board client backed by the local manager `GET /api/subtasks`.
+ * Actions come only from the payload — never invented from auto_dispatch.
  */
 export function createLocalBoardClient({ fetchBoard } = {}) {
   const load = fetchBoard ?? (() => apiJson("/api/subtasks"));
@@ -30,10 +28,7 @@ export function createLocalBoardClient({ fetchBoard } = {}) {
         emit(state);
         return state;
       }
-      const payload = {
-        ...result.payload,
-        cards: result.payload.cards.map(withLocalActions),
-      };
+      const payload = result.payload;
       lastOk = payload;
       const state = {
         status: payload.cards.length ? "ready" : "empty",

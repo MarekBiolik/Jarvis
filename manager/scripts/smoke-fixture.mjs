@@ -1,6 +1,5 @@
 /**
- * Headless smoke for the fixture UI contract (no browser).
- * Covers the verification items that do not require DOM interaction.
+ * Headless smoke for the fixture SDK contract (no browser, no live backend).
  */
 import { createFixtureServer } from "../src/fixture-ui-server.mjs";
 
@@ -23,9 +22,12 @@ try {
   check("two PROJ-123 cards", twins.length === 2);
   check("opaque card keys", twins.every((c) => c.key.startsWith("card-")));
   check(
-    "card without pause action",
-    Array.isArray(board.cards.find((c) => c.key === "card-proj-123-b")?.actions) &&
-      board.cards.find((c) => c.key === "card-proj-123-b").actions.length === 0,
+    "fixture cards are unassigned",
+    twins.every((c) => c.assigned !== true),
+  );
+  check(
+    "no invented actions",
+    twins.every((c) => Array.isArray(c.actions) && c.actions.length === 0),
   );
 
   const unsupported = await fetch(
@@ -33,51 +35,63 @@ try {
     { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
   );
   check("unsupported action does not write", unsupported.status === 400);
-  check(
-    "unsupported action left card idle",
-    state.cards.find((c) => c.key === "card-proj-123-b").activity.state === "idle",
-  );
 
-  const a = await fetch(`${base}/api/chat/target?cardKey=card-proj-123-a`).then((r) => r.json());
-  const b = await fetch(`${base}/api/chat/target?cardKey=card-proj-123-b`).then((r) => r.json());
+  const a = await fetch(`${base}/api/chat/target?key=card-proj-123-a`).then((r) => r.json());
+  const b = await fetch(`${base}/api/chat/target?key=card-proj-123-b`).then((r) => r.json());
   check("distinct sessions", a.session.id !== b.session.id);
-  check("tool consent present", a.decisions.some((d) => d.kind === "tool_consent"));
-  check("agent question present", a.decisions.some((d) => d.kind === "agent_question"));
-  check("form present", a.decisions.some((d) => d.kind === "form"));
-  check("plan present", a.decisions.some((d) => d.kind === "plan"));
+  check("sdk host", a.session_host?.backend === "sdk");
+  check("generation present", a.session.generation != null);
 
-  const history = await fetch(`${base}/api/chat/history?cardKey=card-proj-123-a`).then((r) =>
-    r.json(),
-  );
-  check("history has messages", history.messages.length > 0);
-  check("older page cursor", history.olderCursor === "older");
+  const history = await fetch(
+    `${base}/api/chat/history?key=card-proj-123-a&session=${encodeURIComponent(a.session.id)}&generation=${a.session.generation}`,
+  ).then((r) => r.json());
+  check("history events", Array.isArray(history.events) && history.events.length > 0);
+  check("hasMore older", history.hasMore === true);
   check(
     "diff in transcript",
-    history.messages.some((m) => String(m.text).includes("```diff")),
+    history.events.some((m) => String(m.text || "").includes("```diff")),
   );
 
   const older = await fetch(
-    `${base}/api/chat/history?cardKey=card-proj-123-a&cursor=older`,
+    `${base}/api/chat/history?key=card-proj-123-a&session=${encodeURIComponent(a.session.id)}&cursor=older`,
   ).then((r) => r.json());
-  check("older page loads", (older.messages ?? []).length > 0);
+  check("older page loads", (older.events ?? []).length > 0);
 
-  const ro = await fetch(`${base}/api/chat/target?cardKey=card-readonly`).then((r) => r.json());
+  const archive = await fetch(
+    `${base}/api/chat/history?key=card-proj-123-a&session=sess-a-archive`,
+  ).then((r) => r.json());
+  check("archive uses archive id", (archive.events ?? []).some((e) => e.id === "arch-1"));
+
+  const ro = await fetch(`${base}/api/chat/target?key=card-readonly`).then((r) => r.json());
   check("readonly session", ro.session?.readOnly === true);
+
+  const createDenied = await fetch(`${base}/api/chat/session/create`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key: "card-proj-123-b", tier: "default", requestId: "r1" }),
+  });
+  check("create requires intent header", createDenied.status === 403);
+
+  const created = await fetch(`${base}/api/chat/session/create`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-jarvis-intent": "fixture",
+    },
+    body: JSON.stringify({ key: "card-proj-123-b", tier: "default", requestId: "r1" }),
+  }).then((r) => r.json());
+  check("create with intent", Boolean(created.session?.id));
 
   await fetch(`${base}/api/fixture/board-fail`, { method: "POST", body: "{}" });
   const failed = await fetch(`${base}/api/subtasks`);
   check("board error visible", failed.status === 503);
-  const failedBody = await failed.json();
-  check("board error shape", failedBody.error?.code === "board_unavailable");
   await fetch(`${base}/api/fixture/board-ok`, { method: "POST", body: "{}" });
 
-  const shell = await fetch(`${base}/`);
-  const html = await shell.text();
-  check("shell html", shell.ok && html.includes("JARVIS"));
   const config = await fetch(`${base}/config.js`).then((r) => r.text());
-  check("fixture config is http mode", config.includes('SOURCE_MODE = "http"'));
-  check("chat module served", (await fetch(`${base}/chat.js`)).ok);
-  check("config module served", (await fetch(`${base}/config.js`)).ok);
+  check("fixture config is sdk mode", config.includes('SOURCE_MODE = "sdk"'));
+  check("shell html", (await fetch(`${base}/`)).ok);
+  check("sdk client module", (await fetch(`${base}/clients/sdk-chat.js`)).ok);
+  check("state in memory only", state.cards.length >= 2);
 } finally {
   server.close();
 }

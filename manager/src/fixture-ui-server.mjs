@@ -8,6 +8,8 @@ const PORT = Number(process.env.JARVIS_FIXTURE_PORT ?? 5212);
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const UI_ROOT = path.join(PACKAGE_ROOT, "ui");
 const ORBIT_ROOT = path.resolve(PACKAGE_ROOT, "..", "board");
+const INTENT_HEADER = "x-jarvis-intent";
+const INTENT_VALUE = "fixture";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -22,30 +24,35 @@ const MIME = {
 };
 
 const FIXTURE_CONFIG = `import { createHttpBoardClient } from "./clients/http-board.js";
-import { createHttpChatClient } from "./clients/http-chat.js";
+import { createSdkChatClient } from "./clients/sdk-chat.js";
 
-export const SOURCE_MODE = "http";
+export const SOURCE_MODE = "sdk";
 
-export const HTTP_PATHS = {
-  board: {
-    subtasks: "/api/subtasks",
-    action: "/api/board/cards/:cardKey/actions/:actionId",
-  },
-  chat: {
-    target: "/api/chat/target",
-    history: "/api/chat/history",
-    message: "/api/chat/message",
-    decide: "/api/chat/decide",
-    create: "/api/chat/sessions",
-    resume: "/api/chat/sessions/resume",
-    ws: "/api/chat/ws",
-  },
+export const WRITE_INTENT = {
+  name: "x-jarvis-intent",
+  value: "fixture",
+};
+
+export const BOARD_PATHS = {
+  subtasks: "/api/subtasks",
+  action: "/api/board/cards/:cardKey/actions/:actionId",
+};
+
+export const SDK_PATHS = {
+  target: "/api/chat/target",
+  history: "/api/chat/history",
+  create: "/api/chat/session/create",
+  resume: "/api/agent/resume",
+  ws: "/api/chat/session-ws",
 };
 
 export function createClients() {
-  const board = createHttpBoardClient({ paths: HTTP_PATHS.board });
-  const chat = createHttpChatClient({ paths: HTTP_PATHS.chat });
-  return { board, chat, mode: "http" };
+  const board = createHttpBoardClient({ paths: BOARD_PATHS });
+  const chat = createSdkChatClient({
+    paths: SDK_PATHS,
+    writeIntent: WRITE_INTENT,
+  });
+  return { board, chat, mode: "sdk" };
 }
 `;
 
@@ -56,60 +63,52 @@ function now() {
 function createState() {
   const older = Array.from({ length: 8 }, (_, i) => ({
     id: `old-${i + 1}`,
-    role: i % 2 === 0 ? "user" : "agent",
+    type: i % 2 === 0 ? "user_message" : "assistant_message",
     text: i % 2 === 0 ? `Older note ${i + 1}` : `Earlier agent reply ${i + 1}`,
     at: `2026-01-01T00:0${i}:00.000Z`,
   }));
   const recentA = [
     {
       id: "a-1",
-      role: "user",
+      type: "user_message",
       text: "Please implement the export path.",
       at: "2026-02-01T10:00:00.000Z",
     },
     {
       id: "a-2",
-      role: "agent",
+      type: "assistant_message",
       text: "Working on `repo-a` with skill **brain**.\n\n```diff\n@@\n-export function legacy() {}\n+export function exportCsv() {}\n```",
       at: "2026-02-01T10:01:00.000Z",
     },
     {
       id: "a-tool",
-      role: "tool",
+      type: "tool_status",
+      name: "session-status",
+      status: "ok",
       text: "Listed files in repo-a",
-      tool: { name: "session-status", status: "ok" },
       at: "2026-02-01T10:01:30.000Z",
     },
   ];
-  const recentB = [
-    {
-      id: "b-1",
-      role: "agent",
-      text: "Second subtask session for the same ticket.",
-      at: "2026-02-01T11:00:00.000Z",
-    },
-  ];
-
   return {
     dropBoard: false,
+    failDecide: false,
     cards: [
       {
         key: "card-proj-123-a",
         task: "PROJ-123",
         title: "Export history CSV",
         subtask: "api",
-        phase: "implement",
+        phase: "analysis",
         project: "proj-a",
         repository: "repo-a",
         jira_url: "https://example.test/browse/PROJ-123",
         pr: null,
-        activity: { state: "waiting", since: now(), reason: "Needs tool consent" },
-        sessions: [{ id: "sess-a", provider: "cursor" }],
+        activity: { state: "waiting", since: now(), reason: "Needs input" },
+        sessions: [{ id: "sess-a", provider: "sdk" }],
         kind: "other",
+        assigned: false,
         task_subtask_count: 2,
-        actions: [
-          { id: "pause", label: "Pause", enabled: true, holdNext: false },
-        ],
+        actions: [],
         updatedAt: now(),
       },
       {
@@ -117,14 +116,15 @@ function createState() {
         task: "PROJ-123",
         title: "Export history CSV",
         subtask: "docs",
-        phase: "open",
+        phase: "review",
         project: "proj-a",
         repository: "repo-a",
         jira_url: "https://example.test/browse/PROJ-123",
         pr: null,
         activity: { state: "idle", since: now() },
-        sessions: [{ id: "sess-b", provider: "cursor" }],
+        sessions: [{ id: "sess-b", provider: "sdk" }],
         kind: "other",
+        assigned: false,
         task_subtask_count: 2,
         actions: [],
         updatedAt: now(),
@@ -134,14 +134,15 @@ function createState() {
         task: "PROJ-200",
         title: "Archived spike",
         subtask: "default",
-        phase: "merged",
+        phase: "review",
         project: "proj-a",
         repository: "repo-a",
         jira_url: null,
         pr: "https://example.test/repo-a/pull/3",
         activity: { state: "idle", since: now() },
-        sessions: [{ id: "sess-ro", provider: "cursor", ended: true }],
+        sessions: [{ id: "sess-ro", provider: "sdk", ended: true }],
         kind: "other",
+        assigned: false,
         task_subtask_count: 1,
         actions: [],
         updatedAt: now(),
@@ -150,78 +151,126 @@ function createState() {
     sessions: {
       "card-proj-123-a": {
         id: "sess-a",
-        status: "waiting",
+        state: "waiting",
         readOnly: false,
-        agentId: "sess-a",
+        chat_available: true,
+        generation: 3,
+        altSession: "sess-a-archive",
         older,
-        messages: recentA,
-        decisions: [
-          {
-            requestId: "req-tool-1",
-            sessionId: "sess-a",
-            kind: "tool_consent",
-            title: "Allow skill `pr`",
-            body: "Agent wants to run skill **pr** on `repo-a`.",
-          },
-          {
+        events: recentA,
+        snapshot: {
+          busy: false,
+          permissions: [
+            {
+              requestId: "req-tool-1",
+              tool: "pr",
+              title: "Allow skill `pr`",
+              description: "Agent wants to run skill **pr** on `repo-a`.",
+            },
+          ],
+          userInput: {
             requestId: "req-q-1",
-            sessionId: "sess-a",
-            kind: "agent_question",
             title: "Which format?",
-            body: "Pick an export format.",
+            prompt: "Pick an export format.",
             options: [
               { id: "csv", label: "CSV" },
               { id: "json", label: "JSON" },
             ],
-            allowText: true,
+            allowFreeform: true,
           },
-          {
+          elicitation: {
             requestId: "req-form-1",
-            sessionId: "sess-a",
-            kind: "form",
             title: "Export options",
-            body: "Fill the form for skill `brain`.",
+            description: "Fill the form for skill `brain`.",
             fields: [
-              { id: "path", label: "Output path", value: "out/export.csv" },
-              { id: "delimiter", label: "Delimiter", value: "," },
+              { id: "path", label: "Output path", type: "text", value: "out/export.csv" },
+              { id: "rows", label: "Row limit", type: "number", value: 100 },
+              { id: "gzip", label: "Compress", type: "boolean", value: false },
+              {
+                id: "format",
+                label: "Format",
+                type: "choice",
+                value: "csv",
+                options: [
+                  { id: "csv", label: "CSV" },
+                  { id: "json", label: "JSON" },
+                ],
+              },
+              {
+                id: "cols",
+                label: "Columns",
+                type: "multi",
+                value: ["date"],
+                options: [
+                  { id: "date", label: "Date" },
+                  { id: "user", label: "User" },
+                ],
+              },
             ],
           },
-          {
+          plan: {
             requestId: "req-plan-1",
-            sessionId: "sess-a",
-            kind: "plan",
             title: "Proposed plan",
             body: "1. Wire export\n2. Add tests\n3. Open PR via skill `pr`",
+            actions: [
+              { id: "ship", label: "Ship as proposed" },
+              { id: "revise", label: "Revise scope" },
+            ],
           },
-        ],
-        capabilities: { createSession: false, resumeSession: true },
+        },
+        canCreate: false,
+        canResume: true,
       },
       "card-proj-123-b": {
         id: "sess-b",
-        status: "idle",
+        state: "idle",
         readOnly: false,
-        agentId: "sess-b",
+        chat_available: true,
+        generation: 1,
         older: [],
-        messages: recentB,
-        decisions: [],
-        capabilities: { createSession: true, resumeSession: true },
+        events: [
+          {
+            id: "b-1",
+            type: "assistant_message",
+            text: "Second subtask session for the same ticket.",
+            at: "2026-02-01T11:00:00.000Z",
+          },
+        ],
+        snapshot: { busy: false, permissions: [], userInput: null, elicitation: null, plan: null },
+        canCreate: true,
+        canResume: true,
       },
       "card-readonly": {
         id: "sess-ro",
-        status: "idle",
+        state: "idle",
         readOnly: true,
-        agentId: "sess-ro",
+        chat_available: false,
+        generation: 1,
         older: [],
-        messages: [
+        events: [
           {
             id: "ro-1",
-            role: "system",
+            type: "system",
             text: "Session closed. Read only.",
             at: "2026-01-15T00:00:00.000Z",
           },
         ],
-        decisions: [],
-        capabilities: { createSession: false, resumeSession: false },
+        snapshot: { busy: false },
+        canCreate: false,
+        canResume: false,
+      },
+    },
+    archives: {
+      "sess-a-archive": {
+        id: "sess-a-archive",
+        events: [
+          {
+            id: "arch-1",
+            type: "assistant_message",
+            text: "Archived turn from a prior generation.",
+            at: "2026-01-20T00:00:00.000Z",
+          },
+        ],
       },
     },
     sockets: new Map(),
@@ -229,12 +278,11 @@ function createState() {
 }
 
 function send(res, status, body) {
-  const json = JSON.stringify(body, null, 2);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
   });
-  res.end(json);
+  res.end(JSON.stringify(body, null, 2));
 }
 
 function serveFile(res, root, rel) {
@@ -276,6 +324,17 @@ async function readBody(req) {
   }
 }
 
+function requireIntent(req, res) {
+  const got = req.headers[INTENT_HEADER];
+  if (got !== INTENT_VALUE) {
+    send(res, 403, {
+      error: { code: "intent_required", message: `Missing ${INTENT_HEADER}` },
+    });
+    return false;
+  }
+  return true;
+}
+
 function boardPayload(state) {
   return {
     columns: [
@@ -292,39 +351,68 @@ function boardPayload(state) {
 
 function broadcast(state, cardKey, event) {
   for (const [key, sock] of state.sockets) {
-    if (key === cardKey) sock.send(event);
+    if (key.startsWith(`${cardKey}:`)) sock.send(event);
   }
+}
+
+function resolveSession(state, cardKey, sessionId) {
+  const active = state.sessions[cardKey];
+  if (active && (!sessionId || sessionId === active.id)) return { kind: "active", session: active };
+  if (sessionId && state.archives[sessionId]) {
+    return { kind: "archive", session: state.archives[sessionId] };
+  }
+  return null;
 }
 
 function streamReply(state, cardKey, text) {
   const session = state.sessions[cardKey];
   if (!session || session.readOnly) return;
   const messageId = `stream-${Date.now()}`;
-  const parts = text.match(/.{1,24}/gs) || [text];
+  const parts = text.match(/.{1,18}/gs) || [text];
+  session.snapshot.busy = true;
+  broadcast(state, cardKey, { type: "snapshot", snapshot: session.snapshot });
   let i = 0;
   const tick = () => {
     if (i >= parts.length) {
       const full = parts.join("");
-      const message = {
+      const event = {
         id: messageId,
-        role: "agent",
+        type: "assistant_message",
         text: full,
         at: now(),
       };
-      session.messages.push(message);
-      broadcast(state, cardKey, { type: "transcript.stream_end", messageId });
-      broadcast(state, cardKey, { type: "transcript.append", message });
+      session.events.push(event);
+      session.snapshot.busy = false;
+      broadcast(state, cardKey, {
+        type: "event",
+        event: { type: "stream_end", messageId, text: full },
+      });
+      broadcast(state, cardKey, { type: "event", event });
+      broadcast(state, cardKey, { type: "snapshot", snapshot: session.snapshot });
       return;
     }
     broadcast(state, cardKey, {
-      type: "transcript.stream",
-      messageId,
-      text: parts[i],
+      type: "event",
+      event: { type: "assistant_delta", messageId, text: parts[i] },
     });
     i += 1;
-    setTimeout(tick, 40);
+    setTimeout(tick, 35);
   };
-  setTimeout(tick, 80);
+  setTimeout(tick, 60);
+}
+
+function clearRequest(session, requestId) {
+  const snap = session.snapshot;
+  if (!snap) return;
+  if (Array.isArray(snap.permissions)) {
+    snap.permissions = snap.permissions.filter((p) => p.requestId !== requestId);
+  }
+  if (snap.userInput?.requestId === requestId) snap.userInput = null;
+  if (snap.elicitation?.requestId === requestId) snap.elicitation = null;
+  if (snap.plan?.requestId === requestId) snap.plan = null;
+  if (Array.isArray(snap.plans)) {
+    snap.plans = snap.plans.filter((p) => p.requestId !== requestId);
+  }
 }
 
 export function createFixtureServer(state = createState()) {
@@ -333,7 +421,9 @@ export function createFixtureServer(state = createState()) {
       const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
 
       if (req.method === "GET" && url.pathname === "/api/pipeline") {
-        send(res, 404, { error: { code: "not_found", message: "pipeline unavailable in fixture" } });
+        send(res, 404, {
+          error: { code: "not_found", message: "pipeline unavailable in fixture" },
+        });
         return;
       }
 
@@ -361,7 +451,7 @@ export function createFixtureServer(state = createState()) {
       if (req.method === "POST" && url.pathname === "/api/fixture/ws-drop") {
         const cardKey = String((await readBody(req)).cardKey || "");
         for (const [key, sock] of [...state.sockets]) {
-          if (!cardKey || key === cardKey) {
+          if (!cardKey || key.startsWith(`${cardKey}:`)) {
             sock.close();
             state.sockets.delete(key);
           }
@@ -369,186 +459,134 @@ export function createFixtureServer(state = createState()) {
         send(res, 200, { ok: true });
         return;
       }
+      if (req.method === "POST" && url.pathname === "/api/fixture/decide-fail") {
+        state.failDecide = Boolean((await readBody(req)).fail !== false);
+        send(res, 200, { ok: true, failDecide: state.failDecide });
+        return;
+      }
 
       const actionMatch = url.pathname.match(
         /^\/api\/board\/cards\/([^/]+)\/actions\/([^/]+)$/,
       );
       if (req.method === "POST" && actionMatch) {
-        const cardKey = decodeURIComponent(actionMatch[1]);
-        const actionId = decodeURIComponent(actionMatch[2]);
-        const card = state.cards.find((c) => c.key === cardKey);
-        const action = card?.actions?.find((a) => a.id === actionId);
-        if (!action) {
-          send(res, 400, {
-            error: { code: "unsupported_action", message: `Action ${actionId} is not supported` },
-          });
-          return;
-        }
-        if (!action.enabled) {
-          send(res, 400, {
-            error: { code: "action_disabled", message: action.reason || "disabled" },
-          });
-          return;
-        }
-        if (actionId === "pause") {
-          action.holdNext = !action.holdNext;
-          action.label = action.holdNext ? "Resume" : "Pause";
-          card.activity = {
-            state: action.holdNext ? "hold" : "idle",
-            since: now(),
-          };
-        }
-        send(res, 200, { ok: true });
+        send(res, 400, {
+          error: {
+            code: "unsupported_action",
+            message: "Fixture cards have no write actions",
+          },
+        });
         return;
       }
 
       if (req.method === "GET" && url.pathname === "/api/chat/target") {
-        const cardKey = url.searchParams.get("cardKey");
-        const card = state.cards.find((c) => c.key === cardKey);
-        const session = state.sessions[cardKey];
+        const key = url.searchParams.get("key");
+        const card = state.cards.find((c) => c.key === key);
+        const session = state.sessions[key];
         if (!card) {
           send(res, 404, { error: { code: "unknown_card", message: "Unknown card" } });
           return;
         }
         send(res, 200, {
-          target: {
-            cardKey: card.key,
-            task: card.task,
-            title: card.title,
-            phase: card.phase,
-            project: card.project,
-            repository: card.repository,
-          },
+          card,
           session: session
             ? {
                 id: session.id,
-                status: session.status,
+                state: session.state,
                 readOnly: session.readOnly,
-                agentId: session.agentId,
+                chat_available: session.chat_available,
+                generation: session.generation,
               }
             : null,
-          decisions: session?.decisions ?? [],
-          capabilities: session?.capabilities ?? {
-            createSession: true,
-            resumeSession: false,
+          session_host: { backend: "sdk" },
+          workflow: {
+            canCreate: Boolean(session?.canCreate),
+            canResume: Boolean(session?.canResume),
           },
         });
         return;
       }
 
       if (req.method === "GET" && url.pathname === "/api/chat/history") {
-        const cardKey = url.searchParams.get("cardKey");
+        const key = url.searchParams.get("key");
+        const sessionId = url.searchParams.get("session");
         const cursor = url.searchParams.get("cursor");
-        const session = state.sessions[cardKey];
-        if (!session) {
+        const resolved = resolveSession(state, key, sessionId);
+        if (!resolved) {
           send(res, 404, { error: { code: "no_session", message: "No session" } });
           return;
         }
+        if (resolved.kind === "archive") {
+          send(res, 200, {
+            events: resolved.session.events,
+            cursor: null,
+            hasMore: false,
+          });
+          return;
+        }
+        const session = resolved.session;
         if (!cursor) {
           send(res, 200, {
-            session: {
-              id: session.id,
-              status: session.status,
-              readOnly: session.readOnly,
-              agentId: session.agentId,
-            },
-            messages: session.messages,
-            olderCursor: session.older?.length ? "older" : null,
-            decisions: session.decisions,
+            events: session.events,
+            cursor: session.older?.length ? "older" : null,
+            hasMore: Boolean(session.older?.length),
           });
           return;
         }
         send(res, 200, {
-          messages: session.older ?? [],
-          olderCursor: null,
+          events: session.older ?? [],
+          cursor: null,
+          hasMore: false,
         });
         return;
       }
 
-      if (req.method === "POST" && url.pathname === "/api/chat/message") {
+      if (req.method === "POST" && url.pathname === "/api/chat/session/create") {
+        if (!requireIntent(req, res)) return;
         const body = await readBody(req);
-        const cardKey = body.cardKey;
-        const session = state.sessions[cardKey];
-        if (!session || session.readOnly) {
-          send(res, 400, { error: { code: "readonly", message: "Session not writable" } });
-          return;
-        }
-        const message = {
-          id: `u-${Date.now()}`,
-          role: "user",
-          text: String(body.text || ""),
-          at: now(),
-        };
-        session.messages.push(message);
-        broadcast(state, cardKey, { type: "transcript.append", message });
-        send(res, 200, { ok: true, sessionId: session.id });
-        streamReply(
-          state,
-          cardKey,
-          "Ack. Continuing with skill `brain` on the open change.",
-        );
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/chat/decide") {
-        const body = await readBody(req);
-        const session = state.sessions[body.cardKey];
-        if (!session) {
-          send(res, 404, { error: { code: "no_session", message: "No session" } });
-          return;
-        }
-        if (body.fail) {
-          send(res, 500, { error: { code: "decide_failed", message: "Decision rejected by fixture" } });
-          return;
-        }
-        const before = session.decisions.length;
-        session.decisions = session.decisions.filter((d) => d.requestId !== body.requestId);
-        if (before === session.decisions.length) {
-          send(res, 404, { error: { code: "unknown_request", message: "Unknown requestId" } });
-          return;
-        }
-        broadcast(state, body.cardKey, {
-          type: "decision.resolved",
-          requestId: body.requestId,
-        });
-        const note = {
-          id: `d-${Date.now()}`,
-          role: "system",
-          text: `Decision ${body.requestId}: ${body.accept === false ? "denied" : body.choice || body.text || "accepted"}`,
-          at: now(),
-        };
-        session.messages.push(note);
-        broadcast(state, body.cardKey, { type: "transcript.append", message: note });
-        send(res, 200, { ok: true });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/chat/sessions") {
-        const body = await readBody(req);
-        const cardKey = body.cardKey;
-        state.sessions[cardKey] = {
+        const key = body.key;
+        state.sessions[key] = {
           id: `sess-new-${Date.now()}`,
-          status: "idle",
+          state: "idle",
           readOnly: false,
-          agentId: `sess-new-${Date.now()}`,
+          chat_available: true,
+          generation: 1,
           older: [],
-          messages: [],
-          decisions: [],
-          capabilities: { createSession: false, resumeSession: true },
+          events: [],
+          snapshot: { busy: false },
+          canCreate: false,
+          canResume: true,
         };
-        send(res, 200, { ok: true, session: state.sessions[cardKey] });
+        send(res, 200, {
+          ok: true,
+          session: {
+            id: state.sessions[key].id,
+            state: "idle",
+            generation: 1,
+            chat_available: true,
+          },
+        });
         return;
       }
 
-      if (req.method === "POST" && url.pathname === "/api/chat/sessions/resume") {
+      if (req.method === "POST" && url.pathname === "/api/agent/resume") {
+        if (!requireIntent(req, res)) return;
         const body = await readBody(req);
-        const session = state.sessions[body.cardKey];
+        const session = state.sessions[body.key];
         if (!session) {
           send(res, 404, { error: { code: "no_session", message: "No session" } });
           return;
         }
-        session.status = "working";
-        send(res, 200, { ok: true, session });
+        session.state = "working";
+        session.generation = Number(session.generation || 1) + 1;
+        send(res, 200, {
+          ok: true,
+          session: {
+            id: session.id,
+            state: session.state,
+            generation: session.generation,
+            chat_available: true,
+          },
+        });
         return;
       }
 
@@ -594,40 +632,90 @@ export function createFixtureServer(state = createState()) {
 
       send(res, 404, { error: { code: "not_found", message: "not_found" } });
     } catch (err) {
-      send(res, 500, { error: { code: "server_error", message: String(err?.message ?? err) } });
+      send(res, 500, {
+        error: { code: "server_error", message: String(err?.message ?? err) },
+      });
     }
   });
 
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
-    if (url.pathname !== "/api/chat/ws") {
+    if (url.pathname !== "/api/chat/session-ws") {
       socket.destroy();
       return;
     }
-    const cardKey = url.searchParams.get("cardKey");
+    const cardKey = url.searchParams.get("key");
+    const sessionId = url.searchParams.get("session");
     const client = acceptWebSocket(req, socket, head);
     if (!client) return;
-    state.sockets.set(cardKey, client);
+    const sockKey = `${cardKey}:${sessionId}`;
+    state.sockets.set(sockKey, client);
     const session = state.sessions[cardKey];
-    client.send({ type: "ready" });
-    if (session) {
-      client.send({
-        type: "snapshot",
-        payload: {
-          session: {
-            id: session.id,
-            status: session.status,
-            readOnly: session.readOnly,
-            agentId: session.agentId,
-          },
-          messages: session.messages,
-          decisions: session.decisions,
-          capabilities: session.capabilities,
-        },
-      });
+    client.send({ type: "ready", history: true });
+    if (session && session.id === sessionId) {
+      client.send({ type: "snapshot", snapshot: session.snapshot });
     }
+    client.onMessage((raw) => {
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      const sess = state.sessions[cardKey];
+      if (!sess || sess.readOnly) {
+        client.send({ type: "error", code: "readonly", message: "Session not writable" });
+        return;
+      }
+      if (state.failDecide && data.type !== "message") {
+        client.send({
+          type: "error",
+          code: "decide_failed",
+          message: "Decision rejected by fixture",
+        });
+        return;
+      }
+      if (data.type === "message") {
+        const event = {
+          id: `u-${Date.now()}`,
+          type: "user_message",
+          text: String(data.text || ""),
+          at: now(),
+        };
+        sess.events.push(event);
+        broadcast(state, cardKey, { type: "event", event });
+        streamReply(
+          state,
+          cardKey,
+          "Ack. Continuing with skill `brain` on the open change.",
+        );
+        return;
+      }
+      if (
+        data.type === "permission" ||
+        data.type === "userInput" ||
+        data.type === "elicitation" ||
+        data.type === "plan"
+      ) {
+        const requestId = String(data.requestId || "");
+        clearRequest(sess, requestId);
+        const note = {
+          id: `d-${Date.now()}`,
+          type: "system",
+          text: `Decision ${requestId} handled (${data.type})`,
+          at: now(),
+        };
+        sess.events.push(note);
+        broadcast(state, cardKey, {
+          type: "event",
+          event: { type: "decision_resolved", requestId },
+        });
+        broadcast(state, cardKey, { type: "event", event: note });
+        broadcast(state, cardKey, { type: "snapshot", snapshot: sess.snapshot });
+      }
+    });
     socket.on("close", () => {
-      if (state.sockets.get(cardKey) === client) state.sockets.delete(cardKey);
+      if (state.sockets.get(sockKey) === client) state.sockets.delete(sockKey);
     });
   });
 
@@ -642,6 +730,6 @@ const isMain =
 if (isMain) {
   const { server } = createFixtureServer();
   server.listen(PORT, "127.0.0.1", () => {
-    console.log(`Jarvis fixture UI listening on http://127.0.0.1:${PORT}`);
+    console.log(`Jarvis fixture UI (SDK) listening on http://127.0.0.1:${PORT}`);
   });
 }

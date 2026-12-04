@@ -65,7 +65,15 @@ function cardToAgent(card) {
   const pause = pauseAction(card);
   const holdOff = pause
     ? Boolean(pause.holdNext) || pause.label === "Resume"
-    : card.auto_dispatch?.enabled === false || state === "hold";
+    : state === "hold";
+  const assigned = card.assigned === true;
+  // Unassigned cards never sit in Mine; keep them on Watch (analysis/review).
+  let column = card.phase;
+  if (!assigned && MINE_IDS.has(column)) {
+    column = column === "merged" || column === "pr-maintain" || column === "verification"
+      ? "review"
+      : "analysis";
+  }
   return {
     key: card.key,
     task: card.task,
@@ -75,10 +83,11 @@ function cardToAgent(card) {
     state,
     detail: String(card.title ?? "").slice(0, 40),
     since: Number.isFinite(sinceMs) ? sinceMs / 1000 : Date.now() / 1000,
-    column: card.phase,
-    column_tint: COLUMN_TINT[card.phase] ?? null,
+    column,
+    column_tint: COLUMN_TINT[column] ?? null,
     holdNext: holdOff,
     phase: card.phase,
+    assigned,
     project: card.project || "—",
     repo: card.repository || card.project || "—",
     subtask: cardLabel(card),
@@ -411,7 +420,11 @@ export function updateBoard(state, selected) {
   };
   const rawCards = Array.isArray(state?.payload?.cards) ? state.payload.cards : [];
   const next = rawCards
-    .filter((c) => MINE_IDS.has(c.phase) || WATCH_IDS.has(c.phase))
+    .filter((c) => {
+      if (WATCH_IDS.has(c.phase)) return true;
+      if (MINE_IDS.has(c.phase)) return true; // assigned remapped in cardToAgent
+      return false;
+    })
     .map(cardToAgent);
   const dump = JSON.stringify(
     [

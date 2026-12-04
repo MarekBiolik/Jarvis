@@ -36,6 +36,9 @@ describe("board-cards projector", () => {
     assert.equal(cards[0].task_subtask_count, 1);
     assert.equal(cards[0].activity.state, "idle");
     assert.equal(cards[0].auto_dispatch.enabled, true);
+    assert.equal(cards[0].assigned, true);
+    assert.equal(cards[0].actions[0].id, "pause");
+    assert.equal(cards[0].actions[0].holdNext, false);
   });
 
   it("emits one card per subtask with repo and PR url", () => {

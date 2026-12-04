@@ -11,6 +11,7 @@ const HUD_TONE = {
   disconnected: "#FF4D4D",
   readonly: "#B0B0B0",
   no_session: "#7E7E7E",
+  unavailable: "#FF4D4D",
   loading: "#7E7E7E",
 };
 
@@ -29,11 +30,44 @@ function statusLabel(model) {
   if (model.status === "connecting") return "connecting";
   if (model.status === "disconnected") return "disconnected";
   if (model.status === "error") return "error";
+  if (model.status === "unavailable") return "unavailable";
   if (model.status === "readonly") return "readonly";
   if (model.status === "no_session") return "no session";
   const sessionStatus = model.session?.status;
   if (sessionStatus) return sessionStatus;
   return "ready";
+}
+
+function fieldControl(f) {
+  const id = escapeHtml(f.id);
+  const type = String(f.type || "text");
+  const value = f.value ?? "";
+  if (type === "boolean") {
+    return `<label class="chat-decide-field"><input type="checkbox" name="${id}" ${value ? "checked" : ""}> ${escapeHtml(f.label ?? f.id)}</label>`;
+  }
+  if (type === "number") {
+    return `<label class="chat-decide-field">${escapeHtml(f.label ?? f.id)}<input type="number" name="${id}" value="${escapeHtml(value)}"></label>`;
+  }
+  if (type === "choice") {
+    const opts = (f.options ?? [])
+      .map(
+        (o) =>
+          `<option value="${escapeHtml(o.id ?? o)}" ${String(value) === String(o.id ?? o) ? "selected" : ""}>${escapeHtml(o.label ?? o)}</option>`,
+      )
+      .join("");
+    return `<label class="chat-decide-field">${escapeHtml(f.label ?? f.id)}<select name="${id}">${opts}</select></label>`;
+  }
+  if (type === "multi") {
+    const opts = (f.options ?? [])
+      .map((o) => {
+        const oid = o.id ?? o;
+        const selected = Array.isArray(value) && value.map(String).includes(String(oid));
+        return `<label class="chat-decide-multi"><input type="checkbox" name="${id}" value="${escapeHtml(oid)}" ${selected ? "checked" : ""}> ${escapeHtml(o.label ?? o)}</label>`;
+      })
+      .join("");
+    return `<fieldset class="chat-decide-field"><legend>${escapeHtml(f.label ?? f.id)}</legend>${opts}</fieldset>`;
+  }
+  return `<label class="chat-decide-field">${escapeHtml(f.label ?? f.id)}<input type="text" name="${id}" value="${escapeHtml(value)}"></label>`;
 }
 
 function messageHtml(msg) {
@@ -90,12 +124,7 @@ function decisionCard(decision) {
     </div>`;
   }
   if (decision.kind === "form") {
-    const fields = (decision.fields ?? [])
-      .map(
-        (f) =>
-          `<label class="chat-decide-field">${escapeHtml(f.label ?? f.id)}<input name="${escapeHtml(f.id)}" value="${escapeHtml(f.value ?? "")}"></label>`,
-      )
-      .join("");
+    const fields = (decision.fields ?? []).map(fieldControl).join("");
     return `<div class="chat-decide-card" ${base} data-kind="form" tabindex="-1">
       <p class="kicker">Form</p>
       <p>${escapeHtml(decision.title)}</p>
@@ -108,13 +137,23 @@ function decisionCard(decision) {
     </div>`;
   }
   if (decision.kind === "plan") {
+    const actions = (decision.planActions ?? [])
+      .map(
+        (a) =>
+          `<button type="button" class="primary" data-decide-plan-action="${escapeHtml(a.id ?? a)}">${escapeHtml(a.label ?? a)}</button>`,
+      )
+      .join("");
+    const feedback = decision.allowFeedback
+      ? `<label class="chat-decide-field">Feedback<textarea name="feedback" rows="2"></textarea></label>`
+      : "";
     return `<div class="chat-decide-card" ${base} data-kind="plan" tabindex="-1">
       <p class="kicker">Plan</p>
       <p>${escapeHtml(decision.title)}</p>
       <div class="md">${renderMarkdown(decision.body)}</div>
+      ${feedback}
       ${err}
       <div class="actions">
-        <button class="primary" type="button" data-decide-accept>Approve plan</button>
+        ${actions || `<button class="primary" type="button" data-decide-accept>Approve plan</button>`}
         <button type="button" data-decide-reject>Reject</button>
       </div>
     </div>`;
@@ -393,10 +432,33 @@ export function bindChatView(root, handlers) {
       }
       if (event.target.closest("[data-decide-form]")) {
         const fields = {};
-        for (const input of card.querySelectorAll("input[name]")) {
-          fields[input.name] = input.value;
+        for (const input of card.querySelectorAll("input[name], select[name]")) {
+          if (input.type === "checkbox") {
+            if (input.value && input.value !== "on") {
+              if (!Array.isArray(fields[input.name])) fields[input.name] = fields[input.name] ? [fields[input.name]].flat() : [];
+              if (input.checked) fields[input.name].push(input.value);
+            } else {
+              fields[input.name] = Boolean(input.checked);
+            }
+          } else if (input.type === "number") {
+            fields[input.name] = input.value === "" ? null : Number(input.value);
+          } else {
+            fields[input.name] = input.value;
+          }
         }
         await handlers.respondDecision?.({ requestId, sessionId, accept: true, fields });
+        return;
+      }
+      const planAction = event.target.closest("[data-decide-plan-action]");
+      if (planAction) {
+        const feedback = card.querySelector("textarea[name='feedback']")?.value || null;
+        await handlers.respondDecision?.({
+          requestId,
+          sessionId,
+          accept: true,
+          selectedAction: planAction.dataset.decidePlanAction,
+          feedback,
+        });
         return;
       }
     }

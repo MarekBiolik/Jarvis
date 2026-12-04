@@ -37,6 +37,7 @@ function asAction(raw) {
     label: raw.label != null ? String(raw.label) : id,
     enabled: raw.enabled !== false,
     reason: raw.reason != null ? String(raw.reason) : null,
+    holdNext: raw.holdNext === true,
   };
 }
 
@@ -74,19 +75,18 @@ function asCard(raw) {
     sessions: Array.isArray(raw.sessions) ? raw.sessions : [],
     kind: raw.kind ?? null,
     auto_dispatch: raw.auto_dispatch ?? null,
+    assigned: raw.assigned === true,
     task_subtask_count: Number(raw.task_subtask_count) || 1,
     updatedAt: raw.updatedAt ?? null,
     demo: Boolean(raw.demo),
-    ...(actions ? { actions } : {}),
+    ...(actions ? { actions } : { actions: [] }),
   };
 }
 
 /**
  * Validate and normalize a board document.
  * Fetch failures must pass through `fetchError` — never as empty cards.
- *
- * @returns {{ ok: true, payload: { columns: Array, cards: Array, generatedAt?: string } }
- *         | { ok: false, error: { code: string, message: string }, payload: null }}
+ * Missing `actions` becomes an empty list (no invented pause from auto_dispatch).
  */
 export function normalizeBoardPayload(raw, { fetchError } = {}) {
   if (fetchError) {
@@ -122,32 +122,5 @@ export function normalizeBoardPayload(raw, { fetchError } = {}) {
       cards,
       generatedAt: raw.generatedAt ?? null,
     },
-  };
-}
-
-/**
- * Default local pause action derived from Observer auto_dispatch.
- * Only the local adapter should invent this — remote sources send `actions`.
- */
-export function localPauseAction(card) {
-  const holdOff =
-    card.auto_dispatch?.enabled === false || card.activity?.state === "hold";
-  const available = card.auto_dispatch?.available !== false;
-  if (card.phase === "merged" || card.demo) return null;
-  return {
-    id: "pause",
-    label: holdOff ? "Resume" : "Pause",
-    enabled: available,
-    reason: available ? null : "Pause is unavailable for this card",
-    holdNext: holdOff,
-  };
-}
-
-export function withLocalActions(card) {
-  if (Array.isArray(card.actions)) return card;
-  const pause = localPauseAction(card);
-  return {
-    ...card,
-    actions: pause ? [pause] : [],
   };
 }

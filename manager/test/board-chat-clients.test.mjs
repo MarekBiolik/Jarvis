@@ -2,10 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createLocalBoardClient } from "../ui/clients/local-board.js";
 import { createLocalChatClient } from "../ui/clients/local-chat.js";
-import { createHttpChatClient } from "../ui/clients/http-chat.js";
+import { createSdkChatClient } from "../ui/clients/sdk-chat.js";
 import { createGenerationGate } from "../ui/lib/chat-contract.js";
 import { renderMarkdown } from "../ui/lib/chat-markdown.js";
 import { createFixtureServer } from "../src/fixture-ui-server.mjs";
+import { mergeMessagesById } from "../ui/lib/sdk-chat-map.js";
 
 describe("local board client", () => {
   it("surfaces fetch failure instead of empty cards", async () => {
@@ -203,7 +204,7 @@ describe("chat refresh UI policy", () => {
   });
 });
 
-describe("fixture board/chat HTTP", () => {
+describe("fixture board/chat SDK", () => {
   it("opens distinct sessions for two PROJ-123 cards when pipeline is down", async () => {
     const { server, state } = createFixtureServer();
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -216,12 +217,14 @@ describe("fixture board/chat HTTP", () => {
       const board = await fetch(`${base}/api/subtasks`).then((r) => r.json());
       const twins = board.cards.filter((c) => c.task === "PROJ-123");
       assert.equal(twins.length, 2);
+      assert.equal(twins.every((c) => c.assigned !== true), true);
 
-      const a = await fetch(`${base}/api/chat/target?cardKey=card-proj-123-a`).then((r) => r.json());
-      const b = await fetch(`${base}/api/chat/target?cardKey=card-proj-123-b`).then((r) => r.json());
+      const a = await fetch(`${base}/api/chat/target?key=card-proj-123-a`).then((r) => r.json());
+      const b = await fetch(`${base}/api/chat/target?key=card-proj-123-b`).then((r) => r.json());
       assert.equal(a.session.id, "sess-a");
       assert.equal(b.session.id, "sess-b");
       assert.notEqual(a.session.id, b.session.id);
+      assert.equal(a.session_host.backend, "sdk");
 
       const noPause = board.cards.find((c) => c.key === "card-proj-123-b");
       assert.deepEqual(noPause.actions, []);
@@ -237,11 +240,18 @@ describe("fixture board/chat HTTP", () => {
     }
   });
 
-  it("http chat client ignores a late target response after card change", async () => {
+  it("sdk chat client ignores a late target response after card change", async () => {
     class FakeWs {
       constructor() {
         this.readyState = 1;
-        queueMicrotask(() => this.onopen?.());
+        this.sent = [];
+        queueMicrotask(() => {
+          this.onopen?.();
+          this.onmessage?.({ data: JSON.stringify({ type: "ready", history: true }) });
+        });
+      }
+      send(data) {
+        this.sent.push(data);
       }
       close() {}
     }
@@ -252,26 +262,38 @@ describe("fixture board/chat HTTP", () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (url) => {
       const u = String(url);
-      if (u.includes("card-proj-123-a") && u.includes("target")) {
+      if (u.includes("key=card-proj-123-a") && u.includes("target")) {
         await waitA;
         return {
           ok: true,
           json: async () => ({
-            target: { cardKey: "card-proj-123-a", task: "PROJ-123", title: "A" },
-            session: { id: "sess-a", status: "idle", readOnly: false },
-            decisions: [],
-            capabilities: {},
+            card: { key: "card-proj-123-a", task: "PROJ-123", title: "A" },
+            session: {
+              id: "sess-a",
+              state: "idle",
+              readOnly: false,
+              chat_available: true,
+              generation: 1,
+            },
+            session_host: { backend: "sdk" },
+            workflow: { canCreate: false, canResume: true },
           }),
         };
       }
-      if (u.includes("card-proj-123-b") && u.includes("target")) {
+      if (u.includes("key=card-proj-123-b") && u.includes("target")) {
         return {
           ok: true,
           json: async () => ({
-            target: { cardKey: "card-proj-123-b", task: "PROJ-123", title: "B" },
-            session: { id: "sess-b", status: "idle", readOnly: false },
-            decisions: [],
-            capabilities: {},
+            card: { key: "card-proj-123-b", task: "PROJ-123", title: "B" },
+            session: {
+              id: "sess-b",
+              state: "idle",
+              readOnly: false,
+              chat_available: true,
+              generation: 1,
+            },
+            session_host: { backend: "sdk" },
+            workflow: { canCreate: true, canResume: true },
           }),
         };
       }
@@ -279,18 +301,18 @@ describe("fixture board/chat HTTP", () => {
         return {
           ok: true,
           json: async () => ({
-            messages: u.includes("card-proj-123-a")
-              ? [{ id: "from-a", role: "agent", text: "A" }]
-              : [{ id: "from-b", role: "agent", text: "B" }],
-            olderCursor: null,
-            decisions: [],
+            events: u.includes("sess-a")
+              ? [{ id: "from-a", type: "assistant_message", text: "A" }]
+              : [{ id: "from-b", type: "assistant_message", text: "B" }],
+            cursor: null,
+            hasMore: false,
           }),
         };
       }
       return { ok: false, statusText: "nope", json: async () => ({}) };
     };
     try {
-      const chat = createHttpChatClient({ WebSocketImpl: FakeWs });
+      const chat = createSdkChatClient({ WebSocketImpl: FakeWs });
       const pendingA = chat.selectCard("card-proj-123-a");
       await chat.selectCard("card-proj-123-b");
       releaseA();
@@ -304,5 +326,17 @@ describe("fixture board/chat HTTP", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it("dedupes history and live messages by id", () => {
+    const merged = mergeMessagesById(
+      [{ id: "1", role: "agent", text: "a" }],
+      [
+        { id: "1", role: "agent", text: "a-live" },
+        { id: "2", role: "user", text: "b" },
+      ],
+    );
+    assert.equal(merged.length, 2);
+    assert.equal(merged.find((m) => m.id === "1").text, "a-live");
   });
 });

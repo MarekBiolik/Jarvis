@@ -1,7 +1,7 @@
 import { createLocalBoardClient } from "./clients/local-board.js";
 import { createLocalChatClient } from "./clients/local-chat.js";
 import { createHttpBoardClient } from "./clients/http-board.js";
-import { createHttpChatClient } from "./clients/http-chat.js";
+import { createSdkChatClient } from "./clients/sdk-chat.js";
 
 /**
  * Integrator seam: swap board/chat sources here only.
@@ -9,30 +9,39 @@ import { createHttpChatClient } from "./clients/http-chat.js";
  *
  * Modes:
  * - `local` (default): existing manager ledger routes
- * - `http`: canonical HTTP + WebSocket contract (used by `npm run serve:fixture`)
+ * - `sdk`: session SDK contract (used by `npm run serve:fixture`)
+ *
+ * Later upstream swap: point SDK_PATHS at same-origin reverse-proxy routes and
+ * set WRITE_INTENT to the write-intent header your gateway expects. Do not
+ * relax Host/Origin checks and do not bake machine-specific hosts into this file.
  */
 export const SOURCE_MODE = "local";
 
-export const HTTP_PATHS = {
-  board: {
-    subtasks: "/api/subtasks",
-    action: "/api/board/cards/:cardKey/actions/:actionId",
-  },
-  chat: {
-    target: "/api/chat/target",
-    history: "/api/chat/history",
-    message: "/api/chat/message",
-    decide: "/api/chat/decide",
-    create: "/api/chat/sessions",
-    resume: "/api/chat/sessions/resume",
-    ws: "/api/chat/ws",
-  },
+export const WRITE_INTENT = {
+  name: "x-jarvis-intent",
+  value: "fixture",
+};
+
+export const BOARD_PATHS = {
+  subtasks: "/api/subtasks",
+  action: "/api/board/cards/:cardKey/actions/:actionId",
+};
+
+export const SDK_PATHS = {
+  target: "/api/chat/target",
+  history: "/api/chat/history",
+  create: "/api/chat/session/create",
+  resume: "/api/agent/resume",
+  ws: "/api/chat/session-ws",
 };
 
 export function createClients(mode = SOURCE_MODE) {
-  if (mode === "http") {
-    const board = createHttpBoardClient({ paths: HTTP_PATHS.board });
-    const chat = createHttpChatClient({ paths: HTTP_PATHS.chat });
+  if (mode === "sdk") {
+    const board = createHttpBoardClient({ paths: BOARD_PATHS });
+    const chat = createSdkChatClient({
+      paths: SDK_PATHS,
+      writeIntent: WRITE_INTENT,
+    });
     return { board, chat, mode };
   }
   const board = createLocalBoardClient();

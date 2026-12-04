@@ -139,6 +139,7 @@ export function cardsFromTask(task) {
 
   return subs.map((sub) => {
     const repository = String(sub.repoIds?.[0] || project);
+    const merged = phase === "merged";
     return {
       key: `${task.key}:${sub.id}`,
       task: task.key,
@@ -166,10 +167,22 @@ export function cardsFromTask(task) {
       hold,
       sessions,
       kind,
+      // Ledger cards are confirmed mine assignments (not a tracker scan).
+      assigned: true,
       auto_dispatch: {
         enabled: !holdNext,
         available: true,
       },
+      actions: merged
+        ? []
+        : [
+            {
+              id: "pause",
+              label: holdNext ? "Resume" : "Pause",
+              enabled: true,
+              holdNext,
+            },
+          ],
       task_subtask_count: subs.length,
       updatedAt: task.updatedAt,
     };

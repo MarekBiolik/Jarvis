@@ -1,10 +1,19 @@
 /**
  * Relative-origin JSON fetch. Never hard-codes host or port.
+ * Optional writeIntent attaches a header on mutating requests (create/resume).
  */
-export async function apiJson(pathname, { method = "GET", body } = {}) {
+export async function apiJson(
+  pathname,
+  { method = "GET", body, writeIntent } = {},
+) {
+  const headers = {};
+  if (body) headers["content-type"] = "application/json";
+  if (writeIntent?.name && writeIntent?.value != null && method !== "GET") {
+    headers[writeIntent.name] = String(writeIntent.value);
+  }
   const res = await fetch(pathname, {
     method,
-    headers: body ? { "content-type": "application/json" } : undefined,
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -24,7 +33,7 @@ export async function apiJson(pathname, { method = "GET", body } = {}) {
   return data;
 }
 
-/** Same-origin WebSocket URL from a relative path like `/api/chat/ws`. */
+/** Same-origin WebSocket URL from a relative path like `/api/chat/session-ws`. */
 export function wsUrl(pathname) {
   if (typeof globalThis.location === "undefined") {
     return `ws://127.0.0.1${pathname}`;

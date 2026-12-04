@@ -2,112 +2,82 @@
 
 Views (`board.js`, `chat.js`) never call backend URLs. They consume clients created by [`../ui/config.js`](../ui/config.js).
 
+## Modes
+
+| `SOURCE_MODE` | Board | Chat |
+| --- | --- | --- |
+| `local` (default) | `GET /api/subtasks` + explicit card `actions` from ledger | Local pipeline / message / workflow approvals |
+| `sdk` | Same board document shape | Session SDK target / history / `session-ws` |
+
+Fixture (`npm run serve:fixture`) overrides `/config.js` to `SOURCE_MODE = "sdk"`.
+
 ## Identifiers
 
 | Id | Meaning |
 | --- | --- |
-| `card.key` | Opaque stable board card id. Used for selection, chat targeting, and card actions. Never parse it. |
-| `task` | Parent ticket id for display (e.g. `PROJ-123`). Several cards may share one task. |
-| `sessionId` | Chat session id resolved by the chat client from `card.key`. |
-| `requestId` | Pending decision id. Every decision response must include `sessionId` + `requestId`. |
+| `card.key` | Opaque stable board card id. Passed unchanged into chat (`key=`). Never parse it. |
+| `task` | Parent ticket id for display only (e.g. `PROJ-123`). Several cards may share one task. |
+| `session` | Session id from target (`session.id`). Archives use their own id, not the active one. |
+| `generation` | Backend generation counter for the active SDK session. |
+| `requestId` | Pending decision id from the painted card. Never replace with a newer model id while answering. |
 
 ## Board document
 
-`GET` board path (local: `/api/subtasks`) returns:
+`GET /api/subtasks` returns `{ columns, cards, generatedAt }`.
 
-```json
-{
-  "columns": [
-    { "id": "open", "label": "OPEN" },
-    { "id": "implement", "label": "IMPLEMENT" },
-    { "id": "verification", "label": "VERIFY" },
-    { "id": "pr-maintain", "label": "MAINTAIN" },
-    { "id": "merged", "label": "MERGED" }
-  ],
-  "cards": [
-    {
-      "key": "card-proj-123-a",
-      "task": "PROJ-123",
-      "title": "Export history CSV",
-      "subtask": "api",
-      "phase": "implement",
-      "project": "proj-a",
-      "repository": "repo-a",
-      "jira_url": "https://example.test/browse/PROJ-123",
-      "pr": null,
-      "activity": { "state": "waiting", "since": "2026-02-01T10:00:00.000Z", "reason": "Needs input" },
-      "sessions": [{ "id": "sess-a", "provider": "cursor" }],
-      "kind": "other",
-      "task_subtask_count": 2,
-      "actions": [
-        { "id": "pause", "label": "Pause", "enabled": true, "holdNext": false }
-      ],
-      "updatedAt": "2026-02-01T10:00:00.000Z"
-    }
-  ],
-  "generatedAt": "2026-02-01T10:00:00.000Z"
-}
-```
+- Missing `actions` → no card actions (empty list after normalize). Never invent pause from `auto_dispatch`.
+- `assigned: true` marks a confirmed Mine card (local ledger). Unassigned cards never sit in Mine; the view places them on Watch.
+- Phase aliases (`verify` → `verification`, `maintain` → `pr-maintain`) are normalized in the client adapter.
 
-Optional card fields: `jira_url`, `pr`, `activity.reason`, `sessions`, `kind`, `actions`, `hold`, `auto_dispatch` (local adapter only — used to invent a pause action when `actions` is omitted).
-
-Phase aliases (`verify` → `verification`, `maintain` → `pr-maintain`) are normalized in the client adapter, not in the view.
-
-### Actions
-
-- Send an action only to the card’s source via `boardClient.runAction(cardKey, actionId)`.
-- Missing action → hide control.
-- `enabled: false` → disable with `reason`.
-- Unsupported action → no write; return `{ ok: false, wrote: false }`.
-
-### Errors
+Errors:
 
 ```json
 { "error": { "code": "board_unavailable", "message": "Board source failed" } }
 ```
 
-A failed board fetch must surface as an error state. It must never be coerced into `{ cards: [] }`.
+## SDK chat operations (same origin)
 
-## Chat operations
+| Operation | Contract |
+| --- | --- |
+| Target | `GET /api/chat/target?key=` → `{ card, session, session_host, workflow? }` |
+| History | `GET /api/chat/history?key=&session=&cursor=&limit=` → `{ events, cursor, hasMore }` |
+| Socket | `/api/chat/session-ws?key=&session=&generation=` |
+| Create | `POST /api/chat/session/create` `{ key, tier, requestId }` |
+| Resume | `POST /api/agent/resume` `{ key, session }` |
 
-All paths are relative to the shell origin.
+`session` on target may be `null`. Host `backend` must be SDK; other backends show unavailable (no legacy socket in this stage).
 
-| Operation | HTTP | Notes |
-| --- | --- | --- |
-| Read target | `GET /api/chat/target?cardKey=` | Returns target metadata, session stub, decisions, capabilities |
-| Read history | `GET /api/chat/history?cardKey=&cursor=` | Page of messages; `olderCursor` when more exist |
-| Send message | `POST /api/chat/message` | `{ cardKey, sessionId, text }` |
-| Respond to decision | `POST /api/chat/decide` | `{ cardKey, sessionId, requestId, accept, text?, choice?, fields? }` |
-| Create session | `POST /api/chat/sessions` | `{ cardKey }` — only on user action |
-| Resume session | `POST /api/chat/sessions/resume` | `{ cardKey, sessionId }` — only on user action |
+### WebSocket frames
 
-### WebSocket `/api/chat/ws?cardKey=`
+Server → client: `ready` (ready only after this), `snapshot`, `{ type: "event", event }`, `error`.
 
-Events:
+Client → server (only when ready + writable session):
 
-- `ready` — connection accepted
-- `snapshot` — session state migration (`session`, `messages`, `decisions`, `capabilities`)
-- `transcript.append` — full message
-- `transcript.stream` / `transcript.stream_end` — token streaming
-- `decision` / `decision.resolved`
-- `error` — `{ code, message }`
+- `message` `{ text }`
+- `permission` `{ requestId, decision }`
+- `userInput` `{ requestId, answer, wasFreeform }`
+- `elicitation` `{ requestId, action, content }`
+- `plan` `{ requestId, approved, selectedAction, feedback }`
 
-After card/session change, clients bump a generation token and ignore late events from the previous connection.
+Snapshot fields map to the one chat view: `busy`, `userInput`, `elicitation`, `permissions`, `plans`, `plan`. Form field types: `text`, `number`, `boolean`, `choice`, `multi`.
 
-### Decision kinds
+### Write intent header
 
-`workflow_approval`, `tool_consent`, `agent_question`, `form`, `plan`.
-
-Workflow approval is distinct from tool consent. A failed decide leaves the card open and keeps `requestId` focused.
+Mutating HTTP (`create`, `resume`) sends `WRITE_INTENT` from config (fixture default `x-jarvis-intent: fixture`). Integrators set the name/value their gateway expects. Do not weaken `Host`/`Origin` checks and do not put install-specific hosts in config.
 
 ## Local manager mapping
 
-Default `SOURCE_MODE = "local"` maps to existing routes only:
+Local mode keeps:
 
-- Board: `GET /api/subtasks`
-- Pause: `POST /api/tasks/:task/hold`
-- Chat transcript / approvals: `GET /api/pipeline`
-- Message: `POST /api/tasks/:task/message`
-- Workflow accept/reject: `POST /api/approvals/:task/:id/accept|reject`
+- Board: `GET /api/subtasks` (ledger emits `assigned: true` + pause `actions`)
+- Pause: `POST /api/tasks/:task/hold` only when the card lists that action
+- Chat: `GET /api/pipeline`, `POST /api/tasks/:task/message`, workflow accept/reject
 
-Local mode does not fake streaming, tool consent, forms, or plan cards. Those appear on the fixture HTTP source through the same view.
+Local workflow approvals are not tool consent.
+
+## Integrator swap
+
+1. Edit [`../ui/config.js`](../ui/config.js): `SOURCE_MODE`, `SDK_PATHS`, `BOARD_PATHS`, `WRITE_INTENT`.
+2. Serve those relative paths under the shell origin (reverse proxy). Do not hard-code host/port.
+3. Leave `board.js` / `chat.js` / CSS alone.
+4. Real assigned-board reads that skip tracker ownership checks are **out of scope** for this repo task.

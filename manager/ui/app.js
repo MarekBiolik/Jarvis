@@ -201,12 +201,24 @@ async function refreshQueue() {
   }
 }
 
-async function refreshAll() {
+async function refreshBoardAndQueue() {
   const [nextBoard] = await Promise.all([boardClient.refresh(), refreshQueue()]);
   boardState = nextBoard;
-  if (!selectedCardKey) selectedCardKey = pickDefaultCard();
-  chatModel = await chatClient.refresh();
+  if (!selectedCardKey) {
+    selectedCardKey = pickDefaultCard();
+    if (selectedCardKey) {
+      chatModel = await chatClient.selectCard(selectedCardKey);
+    }
+  }
+  // SDK mode keeps one live socket — never full-refresh chat on the board poll.
+  if (mode === "local" && chatClient.refresh) {
+    chatModel = await chatClient.refresh();
+  }
   render();
+}
+
+async function refreshAll() {
+  await refreshBoardAndQueue();
 }
 
 boardClient.subscribe((state) => {
@@ -337,4 +349,4 @@ if (status) {
   status.textContent = "";
 }
 refreshAll();
-setInterval(refreshAll, 8000);
+setInterval(refreshBoardAndQueue, 8000);
