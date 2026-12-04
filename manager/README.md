@@ -37,7 +37,7 @@ Views and CSS stay untouched. Change only [`ui/config.js`](ui/config.js):
 2. Or export your own clients from `createClients()` with relative paths under the shell origin — never hard-code host or port.
 3. Match the shapes in [`docs/board-chat-contract.md`](docs/board-chat-contract.md).
 
-`npm run serve:fixture` serves the same UI on port **5212** with an in-memory board/chat backend (no tick, no tracker/PR scans, no live agent sessions). It overrides `/config.js` to `SOURCE_MODE = "http"` so you can verify history, streaming, diffs, tool consent, and agent questions without the ledger.
+`npm run serve:fixture` serves the same UI on port **5212** with an in-memory board/chat backend (no tick, no tracker/PR scans, no live agent sessions). It overrides `/config.js` to `SOURCE_MODE = "http"` so you can verify history, streaming, diffs, tool consent, and agent questions without the ledger. Headless contract check: `npm run smoke:fixture`. Manual browser checklist: [`docs/fixture-browser-verify.md`](docs/fixture-browser-verify.md).
 
 Mock helpers (fixtures only): `POST /api/mock/prs/:id/ci`, `.../comment`, `.../behind`, `.../approved`, `POST /api/mock/issues/:key/comment`.
 

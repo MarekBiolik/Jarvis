@@ -161,16 +161,27 @@ function simulationBlock(model) {
     </div>`;
 }
 
+/** Pure: keep typed draft across re-renders. */
+export function mergeComposerDraft(previousDraft, textareaValue) {
+  if (textareaValue == null) return previousDraft;
+  return String(textareaValue);
+}
+
+/** Pure: stay pinned to bottom only when the reader is already near it. */
+export function computeStickToBottom(distanceFromBottom, threshold = 48) {
+  return Number(distanceFromBottom) < threshold;
+}
+
 function captureDraft() {
   const area = document.querySelector("#view-chat textarea[name='text']");
-  if (area) ui.draft = area.value;
+  if (area) ui.draft = mergeComposerDraft(ui.draft, area.value);
 }
 
 function captureScroll() {
   const box = document.querySelector("#view-chat .thread");
   if (!box) return;
   const dist = box.scrollHeight - box.scrollTop - box.clientHeight;
-  ui.stickToBottom = dist < 48;
+  ui.stickToBottom = computeStickToBottom(dist);
 }
 
 /**

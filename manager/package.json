@@ -11,6 +11,7 @@
     "tick": "node src/tick.mjs",
     "serve": "node src/server.mjs",
     "serve:fixture": "node src/fixture-ui-server.mjs",
+    "smoke:fixture": "node scripts/smoke-fixture.mjs",
     "mock:assign": "node src/mock-assign.mjs",
     "test": "node --test test/*.test.mjs"
   },

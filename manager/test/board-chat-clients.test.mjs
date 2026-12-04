@@ -193,6 +193,16 @@ describe("markdown renderer", () => {
   });
 });
 
+describe("chat refresh UI policy", () => {
+  it("keeps composer draft across refresh and does not force scroll when reading older messages", async () => {
+    const { mergeComposerDraft, computeStickToBottom } = await import("../ui/chat.js");
+    assert.equal(mergeComposerDraft("hello", "hello world"), "hello world");
+    assert.equal(mergeComposerDraft("kept", null), "kept");
+    assert.equal(computeStickToBottom(10), true);
+    assert.equal(computeStickToBottom(80), false);
+  });
+});
+
 describe("fixture board/chat HTTP", () => {
   it("opens distinct sessions for two PROJ-123 cards when pipeline is down", async () => {
     const { server, state } = createFixtureServer();
