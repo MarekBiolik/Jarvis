@@ -22,11 +22,22 @@ npm test
 npm run mock:assign -- PROJ-1
 npm run tick
 npm run serve   # http://127.0.0.1:5211  shell: Run (board · chat · sessions) | Orbit (map · usage)
+npm run serve:fixture   # http://127.0.0.1:5212  same shell, fixture board/chat only
 ```
 
-Useful endpoints: `GET /api/pipeline` (chat UI), `GET /api/board`, `GET /api/usage`, `GET /api/usage/:key`, `POST /api/intake`, `POST /api/tick`, `POST /api/approvals/:key/:id/accept`, `POST /api/tasks/:key/message`.
+Useful endpoints: `GET /api/pipeline` (queue / local chat), `GET /api/subtasks` (board), `GET /api/board`, `GET /api/usage`, `GET /api/usage/:key`, `POST /api/intake`, `POST /api/tick`, `POST /api/approvals/:key/:id/accept`, `POST /api/tasks/:key/message`.
 
-Chat is a thin session seam: a message resumes the latest agent when one exists, otherwise it stores a follow-up and the next tick continues the current phase. The UI is thread + composer (+ approval strip); Usage and Simulation live behind toggles.
+Chat is a thin session seam: a message resumes the latest agent when one exists, otherwise it stores a follow-up and the next tick continues the current phase. The shared Run chat view talks only to a board client and a chat client; Simulation stays behind Debug for the local adapter.
+
+### Swap board / chat source (integrator)
+
+Views and CSS stay untouched. Change only [`ui/config.js`](ui/config.js):
+
+1. Set `SOURCE_MODE` to `"local"` (default manager ledger) or `"http"` (canonical HTTP + WebSocket contract).
+2. Or export your own clients from `createClients()` with relative paths under the shell origin — never hard-code host or port.
+3. Match the shapes in [`docs/board-chat-contract.md`](docs/board-chat-contract.md).
+
+`npm run serve:fixture` serves the same UI on port **5212** with an in-memory board/chat backend (no tick, no tracker/PR scans, no live agent sessions). It overrides `/config.js` to `SOURCE_MODE = "http"` so you can verify history, streaming, diffs, tool consent, and agent questions without the ledger.
 
 Mock helpers (fixtures only): `POST /api/mock/prs/:id/ci`, `.../comment`, `.../behind`, `.../approved`, `POST /api/mock/issues/:key/comment`.
 

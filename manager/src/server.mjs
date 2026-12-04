@@ -337,21 +337,17 @@ export function createServer(deps = createDeps()) {
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/") {
+        serveFile(res, UI_ROOT, "index.html");
+        return;
+      }
+
+      // Shell assets (flat + lib/ + clients/) — relative paths only, no host/port.
       if (
         req.method === "GET" &&
-        (url.pathname === "/" ||
-          url.pathname === "/app.css" ||
-          url.pathname === "/app.js" ||
-          url.pathname === "/shell.js" ||
-          url.pathname === "/board.css" ||
-          url.pathname === "/board.js" ||
-          url.pathname === "/robot.js" ||
-          url.pathname === "/sessions.css" ||
-          url.pathname === "/sessions.js" ||
-          url.pathname === "/run-settings.js")
+        /^\/(?:[\w.-]+\.(?:js|css)|lib\/[\w.-]+\.js|clients\/[\w.-]+\.js)$/.test(url.pathname)
       ) {
-        const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-        serveFile(res, UI_ROOT, rel);
+        serveFile(res, UI_ROOT, url.pathname.slice(1));
         return;
       }
 

@@ -1,4 +1,4 @@
-/** LED board — Mine + Watch; cards from Observer-shaped /api/subtasks. */
+/** LED board — Mine + Watch; cards from the board client (no URLs here). */
 
 const MINE_COLUMNS = [
   { id: "open", title: "OPEN", hint: "plan · clarify", tint: "#59CEF8" },
@@ -16,13 +16,15 @@ const WATCH_COLUMNS = [
 const ALL_COLUMNS = [...MINE_COLUMNS, ...WATCH_COLUMNS];
 const COLUMN_TINT = Object.fromEntries(ALL_COLUMNS.map((c) => [c.id, c.tint]));
 const MINE_IDS = new Set(MINE_COLUMNS.map((c) => c.id));
+const WATCH_IDS = new Set(WATCH_COLUMNS.map((c) => c.id));
 
 const boardEl = document.getElementById("board");
 const cards = new Map(); // card.key -> record
 let agents = [];
 let boardVisible = false;
 let rafId = 0;
-let selectedTaskKey = null;
+let selectedCardKey = null;
+let boardUi = { status: "loading", error: null };
 
 function providerKind(provider) {
   const p = String(provider ?? "").toLowerCase();
@@ -51,12 +53,19 @@ function cardLabel(card) {
   return hideDefault ? String(card.task) : `${card.task}: ${card.subtask}`;
 }
 
+function pauseAction(card) {
+  return (card.actions ?? []).find((a) => a.id === "pause") ?? null;
+}
+
 function cardToAgent(card) {
   const state = card.activity?.state || "idle";
   const sinceMs = Date.parse(card.activity?.since ?? card.updatedAt ?? 0);
   const session = (card.sessions ?? []).find((s) => !s.ended) ?? card.sessions?.[0];
   const kind = card.kind || providerKind(session?.provider);
-  const holdOff = card.auto_dispatch?.enabled === false || state === "hold";
+  const pause = pauseAction(card);
+  const holdOff = pause
+    ? Boolean(pause.holdNext) || pause.label === "Resume"
+    : card.auto_dispatch?.enabled === false || state === "hold";
   return {
     key: card.key,
     task: card.task,
@@ -75,7 +84,8 @@ function cardToAgent(card) {
     subtask: cardLabel(card),
     issueUrl: typeof card.jira_url === "string" ? card.jira_url : null,
     pr: prBadge(card.pr),
-    auto_dispatch: card.auto_dispatch ?? { enabled: !holdOff, available: true },
+    actions: card.actions ?? [],
+    pause,
     demo: Boolean(card.demo),
   };
 }
@@ -116,18 +126,26 @@ function syncCardChrome(rec) {
 
   const btn = rec.pauseBtn;
   if (!btn) return;
-  const paused = Boolean(a.holdNext);
-  const merged = a.phase === "merged" || a.demo;
-  btn.hidden = merged;
-  // Green/on = running allowed; red/off = hold.
-  btn.classList.toggle("on", !paused);
-  btn.classList.toggle("off", paused);
-  btn.setAttribute("aria-checked", String(!paused));
-  btn.title = paused
-    ? "Resume automatic Jarvis actions"
-    : "Pause further agent launches on this task";
-  rec.wrap.classList.toggle("paused", paused && !merged);
-  rec.wrap.classList.toggle("on", a.task === selectedTaskKey);
+  const pause = a.pause;
+  if (!pause) {
+    btn.hidden = true;
+    btn.disabled = true;
+    rec.wrap.classList.toggle("paused", false);
+  } else {
+    btn.hidden = false;
+    btn.disabled = !pause.enabled;
+    const paused = Boolean(a.holdNext);
+    btn.classList.toggle("on", !paused);
+    btn.classList.toggle("off", paused);
+    btn.setAttribute("aria-checked", String(!paused));
+    btn.title = pause.enabled
+      ? paused
+        ? "Resume automatic Jarvis actions"
+        : "Pause further agent launches on this task"
+      : pause.reason || "Action unavailable";
+    rec.wrap.classList.toggle("paused", paused);
+  }
+  rec.wrap.classList.toggle("on", a.key === selectedCardKey);
 }
 
 function ensureCard(agent) {
@@ -164,22 +182,21 @@ function ensureCard(agent) {
       <a class="card-badge" hidden></a>
     </div>`;
 
-  const openTask = () => {
-    if (agent.demo) return;
+  const openCard = () => {
     window.dispatchEvent(
-      new CustomEvent("jarvis:select-task", {
-        detail: { key: agent.task, openPipeline: true },
+      new CustomEvent("jarvis:select-card", {
+        detail: { cardKey: agent.key, openPipeline: true },
       }),
     );
   };
   el.addEventListener("click", (event) => {
     if (event.target.closest("a, button, label")) return;
-    openTask();
+    openCard();
   });
   el.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      openTask();
+      openCard();
     }
   });
 
@@ -192,20 +209,18 @@ function ensureCard(agent) {
   pauseBtn.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    if (agent.demo) return;
     const current = cards.get(key)?.agent;
+    if (!current?.pause) return;
     window.dispatchEvent(
-      new CustomEvent("jarvis:hold-task", {
-        detail: { key: agent.task, holdNext: !current?.holdNext },
+      new CustomEvent("jarvis:card-action", {
+        detail: {
+          cardKey: key,
+          actionId: "pause",
+          holdNext: !current.holdNext,
+        },
       }),
     );
   });
-
-  if (agent.demo) {
-    wrap.classList.add("demo");
-    el.setAttribute("aria-label", `${agent.task} (demo)`);
-    el.title = "Demo card";
-  }
 
   el.querySelector(".card-stage").appendChild(pauseBtn);
   wrap.appendChild(el);
@@ -277,82 +292,35 @@ function buildLane({ id, title, columns, byCol }) {
   return lane;
 }
 
-function watchDemoCards() {
-  const now = new Date().toISOString();
-  return [
-    {
-      key: "OPS-12:default",
-      task: "OPS-12",
-      title: "Explore water intake API",
-      subtask: "default",
-      phase: "analysis",
-      project: "ops",
-      repository: "ops",
-      jira_url: null,
-      pr: null,
-      activity: { state: "idle", since: now },
-      hold: null,
-      sessions: [],
-      kind: "copilot",
-      auto_dispatch: { enabled: true, available: false },
-      task_subtask_count: 1,
-      demo: true,
-    },
-    {
-      key: "PROJ-44:default",
-      task: "PROJ-44",
-      title: "Spike offline sync notes",
-      subtask: "default",
-      phase: "analysis",
-      project: "proj",
-      repository: "proj",
-      jira_url: null,
-      pr: null,
-      activity: { state: "waiting", since: now },
-      hold: null,
-      sessions: [],
-      kind: "claude",
-      auto_dispatch: { enabled: true, available: false },
-      task_subtask_count: 1,
-      demo: true,
-    },
-    {
-      key: "OPS-9:default",
-      task: "OPS-9",
-      title: "Auth middleware review",
-      subtask: "default",
-      phase: "review",
-      project: "ops",
-      repository: "ops",
-      jira_url: null,
-      pr: "https://example.com/pull/9",
-      activity: { state: "working", since: now },
-      hold: null,
-      sessions: [],
-      kind: "copilot",
-      auto_dispatch: { enabled: true, available: false },
-      task_subtask_count: 1,
-      demo: true,
-    },
-    {
-      key: "PROJ-18:default",
-      task: "PROJ-18",
-      title: "Second pass on PDF",
-      subtask: "default",
-      phase: "review",
-      project: "proj",
-      repository: "proj",
-      jira_url: null,
-      pr: null,
-      activity: { state: "waiting", since: now },
-      hold: null,
-      sessions: [],
-      kind: "grok",
-      auto_dispatch: { enabled: true, available: false },
-      task_subtask_count: 1,
-      demo: true,
-    },
-  ];
+function statusBanner() {
+  const el = document.createElement("div");
+  el.className = "board-status";
+  el.setAttribute("role", "status");
+  if (boardUi.status === "loading" && !agents.length) {
+    el.textContent = "Loading board…";
+    return el;
+  }
+  if (boardUi.status === "empty") {
+    el.textContent = "No cards from the board source.";
+    return el;
+  }
+  if (boardUi.status === "error") {
+    el.classList.add("error");
+    const msg = boardUi.error?.message || "Board unavailable";
+    el.innerHTML = "";
+    const text = document.createElement("span");
+    text.textContent = msg;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "board-retry";
+    retry.textContent = "Retry";
+    retry.addEventListener("click", () => {
+      window.dispatchEvent(new CustomEvent("jarvis:board-retry"));
+    });
+    el.append(text, retry);
+    return el;
+  }
+  return null;
 }
 
 function renderBoardDom() {
@@ -364,6 +332,9 @@ function renderBoardDom() {
   }
 
   const frag = document.createDocumentFragment();
+  const banner = statusBanner();
+  if (banner) frag.appendChild(banner);
+
   frag.appendChild(
     buildLane({
       id: "mine",
@@ -428,38 +399,40 @@ function setVisible(on) {
 }
 
 /**
- * Update board from Observer-shaped /api/subtasks payload.
- * @param {{ cards?: Array, columns?: Array }} payload
- * @param {string|null} selected issue key (task), not card key
- * @param {{ analysis?: Array, review?: Array }} [watch]
+ * Update board from a normalized board client snapshot.
+ * @param {{ status: string, error?: object|null, payload?: { cards?: Array }|null }} state
+ * @param {string|null} selected opaque card.key
  */
-export function updateBoard(payload, selected, watch = {}) {
-  selectedTaskKey = selected ?? null;
-  const rawCards = Array.isArray(payload?.cards) ? payload.cards : [];
-  const mine = rawCards
-    .filter((c) => MINE_IDS.has(c.phase))
+export function updateBoard(state, selected) {
+  selectedCardKey = selected ?? null;
+  boardUi = {
+    status: state?.status || "loading",
+    error: state?.error ?? null,
+  };
+  const rawCards = Array.isArray(state?.payload?.cards) ? state.payload.cards : [];
+  const next = rawCards
+    .filter((c) => MINE_IDS.has(c.phase) || WATCH_IDS.has(c.phase))
     .map(cardToAgent);
-  const analysis = (watch.analysis ?? []).map(cardToAgent);
-  const review = (watch.review ?? []).map(cardToAgent);
-  const watchAgents =
-    analysis.length || review.length
-      ? [...analysis, ...review]
-      : watchDemoCards().map(cardToAgent);
-  const next = [...mine, ...watchAgents];
   const dump = JSON.stringify(
-    next.map((a) => [
-      a.key,
-      a.column,
-      a.state,
-      a.kind,
-      a.holdNext,
-      a.project,
-      a.repo,
-      a.subtask,
-      a.issueUrl,
-      a.pr?.label,
-      a.pr?.url,
-    ]),
+    [
+      boardUi.status,
+      boardUi.error?.message ?? "",
+      next.map((a) => [
+        a.key,
+        a.column,
+        a.state,
+        a.kind,
+        a.holdNext,
+        a.project,
+        a.repo,
+        a.subtask,
+        a.issueUrl,
+        a.pr?.label,
+        a.pr?.url,
+        a.pause?.enabled,
+        a.pause?.reason,
+      ]),
+    ],
   );
   const prev = boardEl?.dataset.sig;
   if (dump !== prev) {

@@ -1,0 +1,298 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createLocalBoardClient } from "../ui/clients/local-board.js";
+import { createLocalChatClient } from "../ui/clients/local-chat.js";
+import { createHttpChatClient } from "../ui/clients/http-chat.js";
+import { createGenerationGate } from "../ui/lib/chat-contract.js";
+import { renderMarkdown } from "../ui/lib/chat-markdown.js";
+import { createFixtureServer } from "../src/fixture-ui-server.mjs";
+
+describe("local board client", () => {
+  it("surfaces fetch failure instead of empty cards", async () => {
+    const board = createLocalBoardClient({
+      fetchBoard: async () => {
+        throw Object.assign(new Error("subtasks failed"), { code: "board_unavailable" });
+      },
+    });
+    const state = await board.refresh();
+    assert.equal(state.status, "error");
+    assert.equal(state.error.code, "board_unavailable");
+    assert.equal(state.payload, null);
+  });
+
+  it("keeps last cards when a later refresh fails", async () => {
+    let fail = false;
+    const board = createLocalBoardClient({
+      fetchBoard: async () => {
+        if (fail) throw new Error("boom");
+        return {
+          columns: [],
+          cards: [
+            {
+              key: "card-1",
+              task: "PROJ-123",
+              title: "One",
+              phase: "open",
+              project: "proj-a",
+              repository: "repo-a",
+              auto_dispatch: { enabled: true, available: true },
+            },
+          ],
+        };
+      },
+    });
+    const ok = await board.refresh();
+    assert.equal(ok.status, "ready");
+    assert.equal(ok.payload.cards.length, 1);
+    fail = true;
+    const err = await board.refresh();
+    assert.equal(err.status, "error");
+    assert.equal(err.payload.cards[0].key, "card-1");
+  });
+
+  it("does not write when an action is unsupported", async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    globalThis.fetch = async () => {
+      fetchCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({}),
+      };
+    };
+    try {
+      const board = createLocalBoardClient({
+        fetchBoard: async () => ({
+          columns: [],
+          cards: [
+            {
+              key: "card-1",
+              task: "PROJ-123",
+              title: "One",
+              phase: "open",
+              actions: [],
+            },
+          ],
+        }),
+      });
+      await board.refresh();
+      const result = await board.runAction("card-1", "pause");
+      assert.equal(result.ok, false);
+      assert.equal(result.wrote, false);
+      assert.equal(result.error.code, "unsupported_action");
+      assert.equal(fetchCalls, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("chat generation gate", () => {
+  it("ignores stale tokens after a card change", () => {
+    const gate = createGenerationGate();
+    const first = gate.bump();
+    const second = gate.bump();
+    assert.equal(gate.isCurrent(first), false);
+    assert.equal(gate.isCurrent(second), true);
+  });
+});
+
+describe("local chat client", () => {
+  it("keeps requestId open when a workflow decision fails", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const path = String(url);
+      if (path.includes("/api/pipeline")) {
+        return {
+          ok: true,
+          json: async () => ({
+            columns: {
+              open: [
+                {
+                  key: "PROJ-123",
+                  title: "Export",
+                  phase: "open",
+                  transcript: [],
+                  pendingApprovals: [{ id: "req-1", kind: "jira_comment", draft: "Ask?", status: "pending" }],
+                },
+              ],
+            },
+            approvals: [
+              {
+                taskKey: "PROJ-123",
+                id: "req-1",
+                kind: "jira_comment",
+                draft: "Ask?",
+              },
+            ],
+          }),
+        };
+      }
+      if (path.includes("/approvals/")) {
+        return {
+          ok: false,
+          statusText: "fail",
+          json: async () => ({ error: { code: "decide_failed", message: "nope" } }),
+        };
+      }
+      return { ok: false, statusText: "missing", json: async () => ({}) };
+    };
+    try {
+      const board = {
+        getSnapshot: () => ({
+          payload: {
+            cards: [{ key: "card-a", task: "PROJ-123", title: "Export", phase: "open" }],
+          },
+        }),
+      };
+      const chat = createLocalChatClient({ boardClient: board });
+      await chat.selectCard("card-a");
+      assert.equal(chat.getModel().decisions[0].requestId, "req-1");
+      const result = await chat.respondDecision({ requestId: "req-1", accept: true });
+      assert.equal(result.ok, false);
+      assert.equal(result.keptOpen, true);
+      assert.equal(result.requestId, "req-1");
+      assert.equal(chat.getModel().decisions[0].requestId, "req-1");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("does not fall back to another ticket when the card is unknown to pipeline", async () => {
+    const board = {
+      getSnapshot: () => ({
+        payload: {
+          cards: [{ key: "card-orphan", task: "PROJ-999", title: "Orphan", phase: "open" }],
+        },
+      }),
+    };
+    const chat = createLocalChatClient({
+      boardClient: board,
+      fetchPipeline: async () => ({
+        columns: {
+          open: [{ key: "PROJ-1", title: "Other", transcript: [{ role: "you", text: "hi" }] }],
+        },
+        approvals: [],
+      }),
+    });
+    const model = await chat.selectCard("card-orphan");
+    assert.equal(model.status, "no_session");
+    assert.equal(model.target.task, "PROJ-999");
+    assert.equal(model.messages.length, 0);
+  });
+});
+
+describe("markdown renderer", () => {
+  it("renders fenced diffs without raw HTML", () => {
+    const html = renderMarkdown('See:\n\n```diff\n-a\n+b\n```\n\n<script>x</script>');
+    assert.match(html, /md-diff/);
+    assert.match(html, /diff-del/);
+    assert.match(html, /diff-add/);
+    assert.match(html, /&lt;script&gt;/);
+    assert.doesNotMatch(html, /<script>/);
+  });
+});
+
+describe("fixture board/chat HTTP", () => {
+  it("opens distinct sessions for two PROJ-123 cards when pipeline is down", async () => {
+    const { server, state } = createFixtureServer();
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const pipeline = await fetch(`${base}/api/pipeline`);
+      assert.equal(pipeline.status, 404);
+
+      const board = await fetch(`${base}/api/subtasks`).then((r) => r.json());
+      const twins = board.cards.filter((c) => c.task === "PROJ-123");
+      assert.equal(twins.length, 2);
+
+      const a = await fetch(`${base}/api/chat/target?cardKey=card-proj-123-a`).then((r) => r.json());
+      const b = await fetch(`${base}/api/chat/target?cardKey=card-proj-123-b`).then((r) => r.json());
+      assert.equal(a.session.id, "sess-a");
+      assert.equal(b.session.id, "sess-b");
+      assert.notEqual(a.session.id, b.session.id);
+
+      const noPause = board.cards.find((c) => c.key === "card-proj-123-b");
+      assert.deepEqual(noPause.actions, []);
+
+      const denied = await fetch(
+        `${base}/api/board/cards/card-proj-123-b/actions/pause`,
+        { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+      );
+      assert.equal(denied.status, 400);
+      assert.equal(state.cards.find((c) => c.key === "card-proj-123-b").activity.state, "idle");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("http chat client ignores a late target response after card change", async () => {
+    class FakeWs {
+      constructor() {
+        this.readyState = 1;
+        queueMicrotask(() => this.onopen?.());
+      }
+      close() {}
+    }
+    let releaseA;
+    const waitA = new Promise((resolve) => {
+      releaseA = resolve;
+    });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("card-proj-123-a") && u.includes("target")) {
+        await waitA;
+        return {
+          ok: true,
+          json: async () => ({
+            target: { cardKey: "card-proj-123-a", task: "PROJ-123", title: "A" },
+            session: { id: "sess-a", status: "idle", readOnly: false },
+            decisions: [],
+            capabilities: {},
+          }),
+        };
+      }
+      if (u.includes("card-proj-123-b") && u.includes("target")) {
+        return {
+          ok: true,
+          json: async () => ({
+            target: { cardKey: "card-proj-123-b", task: "PROJ-123", title: "B" },
+            session: { id: "sess-b", status: "idle", readOnly: false },
+            decisions: [],
+            capabilities: {},
+          }),
+        };
+      }
+      if (u.includes("history")) {
+        return {
+          ok: true,
+          json: async () => ({
+            messages: u.includes("card-proj-123-a")
+              ? [{ id: "from-a", role: "agent", text: "A" }]
+              : [{ id: "from-b", role: "agent", text: "B" }],
+            olderCursor: null,
+            decisions: [],
+          }),
+        };
+      }
+      return { ok: false, statusText: "nope", json: async () => ({}) };
+    };
+    try {
+      const chat = createHttpChatClient({ WebSocketImpl: FakeWs });
+      const pendingA = chat.selectCard("card-proj-123-a");
+      await chat.selectCard("card-proj-123-b");
+      releaseA();
+      await pendingA;
+      assert.equal(chat.getModel().session.id, "sess-b");
+      assert.equal(
+        chat.getModel().messages.some((m) => m.id === "from-a"),
+        false,
+      );
+      assert.equal(chat.getModel().messages[0]?.id, "from-b");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
