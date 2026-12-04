@@ -280,6 +280,11 @@ bindChatView(document.getElementById("view-chat"), {
     chatModel = chatClient.getModel();
     renderChat(chatModel);
   },
+  selectSession: async (sessionId) => {
+    if (!chatClient.selectSession) return;
+    chatModel = await chatClient.selectSession(sessionId);
+    renderChat(chatModel);
+  },
   simulation: async (command, payload) => {
     if (!chatClient.runSimulation) return;
     await chatClient.runSimulation(command, payload);

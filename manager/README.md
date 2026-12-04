@@ -34,11 +34,11 @@ Chat is a thin session seam: a message resumes the latest agent when one exists,
 Views and CSS stay untouched. Change only [`ui/config.js`](ui/config.js):
 
 1. Set `SOURCE_MODE` to `"local"` (default manager ledger) or `"sdk"` (session SDK contract).
-2. Point `BOARD_PATHS` / `SDK_PATHS` at same-origin routes (later: reverse-proxy upstream under the shell origin).
-3. Set `WRITE_INTENT` (`name` + `value`) for create/resume writes. Do not relax `Host`/`Origin` and do not put machine-specific hosts here.
+2. Point `BOARD_PATHS` / `SDK_PATHS` at same-origin routes under the shell origin (HTTP target/history/create/resume and WS `session-ws`).
+3. Set `WRITE_INTENT` to `{ name: "X-Jarvis-Board", value: "1" }` (or the header your gateway expects) for create/resume writes. Do not relax `Host`/`Origin` and do not put machine-specific hosts here.
 4. Match [`docs/board-chat-contract.md`](docs/board-chat-contract.md).
 
-`npm run serve:fixture` serves the same UI on **127.0.0.1:5212** with an in-memory SDK fixture (no tick, no tracker/PR scans, no live agents). It overrides `/config.js` to `SOURCE_MODE = "sdk"`. Headless check: `npm run smoke:fixture`. Manual checklist: [`docs/fixture-browser-verify.md`](docs/fixture-browser-verify.md). Real assigned-board reads that skip tracker ownership are out of scope here.
+`npm run serve:fixture` serves the same UI on **127.0.0.1:5212** with an in-memory SDK fixture (no tick, no tracker/PR scans, no live agents). It overrides `/config.js` to `SOURCE_MODE = "sdk"` and the `X-Jarvis-Board` write header. Headless check: `npm run smoke:fixture`. Manual checklist: [`docs/fixture-browser-verify.md`](docs/fixture-browser-verify.md). Real assigned-board reads that skip tracker ownership are out of scope here.
 
 Mock helpers (fixtures only): `POST /api/mock/prs/:id/ci`, `.../comment`, `.../behind`, `.../approved`, `POST /api/mock/issues/:key/comment`.
 

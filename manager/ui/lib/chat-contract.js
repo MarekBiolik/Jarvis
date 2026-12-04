@@ -12,10 +12,12 @@ export function emptyChatModel() {
     status: "no_session",
     target: null,
     session: null,
+    hostSessions: [],
     messages: [],
     olderCursor: null,
     decisions: [],
     streaming: null,
+    planText: null,
     capabilities: {
       createSession: false,
       resumeSession: false,

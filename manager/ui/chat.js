@@ -15,7 +15,7 @@ const HUD_TONE = {
   loading: "#7E7E7E",
 };
 
-/** @type {{ draft: string, stickToBottom: boolean, showDebug: boolean, decisionError: object|null, focusDecisionId: string|null }} */
+/** @type {{ draft: string, stickToBottom: boolean, showDebug: boolean, decisionError: object|null, focusDecisionId: string|null, decisionDrafts: Record<string, Record<string, string>> }} */
 const ui = {
   draft: "",
   stickToBottom: true,
@@ -23,6 +23,8 @@ const ui = {
   decisionError: null,
   focusDecisionId: null,
   focusComposer: false,
+  /** Field values keyed by requestId — survives decision card re-renders. */
+  decisionDrafts: {},
 };
 
 function statusLabel(model) {
@@ -38,10 +40,10 @@ function statusLabel(model) {
   return "ready";
 }
 
-function fieldControl(f) {
+function fieldControl(f, draft = {}) {
   const id = escapeHtml(f.id);
   const type = String(f.type || "text");
-  const value = f.value ?? "";
+  const value = draft[f.id] !== undefined ? draft[f.id] : f.value ?? "";
   if (type === "boolean") {
     return `<label class="chat-decide-field"><input type="checkbox" name="${id}" ${value ? "checked" : ""}> ${escapeHtml(f.label ?? f.id)}</label>`;
   }
@@ -104,6 +106,7 @@ function decisionCard(decision) {
     </div>`;
   }
   if (decision.kind === "agent_question") {
+    const draft = ui.decisionDrafts[decision.requestId] ?? {};
     const options = (decision.options ?? [])
       .map(
         (opt) =>
@@ -111,7 +114,7 @@ function decisionCard(decision) {
       )
       .join("");
     const textField = decision.allowText
-      ? `<label class="chat-decide-field">Answer<textarea name="answer" rows="2"></textarea></label>
+      ? `<label class="chat-decide-field">Answer<textarea name="answer" rows="2">${escapeHtml(draft.answer ?? "")}</textarea></label>
          <div class="actions"><button class="primary" type="button" data-decide-text>Send answer</button></div>`
       : "";
     return `<div class="chat-decide-card" ${base} data-kind="agent_question" tabindex="-1">
@@ -124,7 +127,8 @@ function decisionCard(decision) {
     </div>`;
   }
   if (decision.kind === "form") {
-    const fields = (decision.fields ?? []).map(fieldControl).join("");
+    const draft = ui.decisionDrafts[decision.requestId] ?? {};
+    const fields = (decision.fields ?? []).map((f) => fieldControl(f, draft)).join("");
     return `<div class="chat-decide-card" ${base} data-kind="form" tabindex="-1">
       <p class="kicker">Form</p>
       <p>${escapeHtml(decision.title)}</p>
@@ -137,6 +141,7 @@ function decisionCard(decision) {
     </div>`;
   }
   if (decision.kind === "plan") {
+    const draft = ui.decisionDrafts[decision.requestId] ?? {};
     const actions = (decision.planActions ?? [])
       .map(
         (a) =>
@@ -144,7 +149,7 @@ function decisionCard(decision) {
       )
       .join("");
     const feedback = decision.allowFeedback
-      ? `<label class="chat-decide-field">Feedback<textarea name="feedback" rows="2"></textarea></label>`
+      ? `<label class="chat-decide-field">Feedback<textarea name="feedback" rows="2">${escapeHtml(draft.feedback ?? "")}</textarea></label>`
       : "";
     return `<div class="chat-decide-card" ${base} data-kind="plan" tabindex="-1">
       <p class="kicker">Plan</p>
@@ -216,6 +221,39 @@ function captureDraft() {
   if (area) ui.draft = mergeComposerDraft(ui.draft, area.value);
 }
 
+function captureDecisionDrafts() {
+  const root = document.getElementById("view-chat");
+  if (!root) return;
+  for (const card of root.querySelectorAll(".chat-decide-card")) {
+    const requestId = card.dataset.requestId;
+    if (!requestId) continue;
+    const draft = { ...(ui.decisionDrafts[requestId] ?? {}) };
+    for (const input of card.querySelectorAll("input[name], select[name], textarea[name]")) {
+      if (input.type === "checkbox") {
+        if (input.value && input.value !== "on") {
+          if (!Array.isArray(draft[input.name])) draft[input.name] = [];
+          // Rebuild multi on each capture from checked boxes only when finishing card.
+        } else {
+          draft[input.name] = Boolean(input.checked);
+        }
+      } else {
+        draft[input.name] = input.value;
+      }
+    }
+    // Multi-checkbox groups: collect checked values.
+    const multiNames = new Set();
+    for (const input of card.querySelectorAll('input[type="checkbox"][name]')) {
+      if (input.value && input.value !== "on") multiNames.add(input.name);
+    }
+    for (const name of multiNames) {
+      draft[name] = [...card.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(name)}"]:checked`)].map(
+        (el) => el.value,
+      );
+    }
+    ui.decisionDrafts[requestId] = draft;
+  }
+}
+
 function captureScroll() {
   const box = document.querySelector("#view-chat .thread");
   if (!box) return;
@@ -229,9 +267,15 @@ function captureScroll() {
  */
 export function renderChat(model) {
   captureDraft();
+  captureDecisionDrafts();
   captureScroll();
   const root = document.getElementById("view-chat");
   if (!root) return;
+  // Drop drafts for decisions that are gone.
+  const liveIds = new Set((model.decisions ?? []).map((d) => d.requestId));
+  for (const id of Object.keys(ui.decisionDrafts)) {
+    if (!liveIds.has(id)) delete ui.decisionDrafts[id];
+  }
 
   const state = statusLabel(model);
   const tone = HUD_TONE[model.status] ?? HUD_TONE[state] ?? HUD_TONE.hold;
@@ -270,8 +314,18 @@ export function renderChat(model) {
   const decisions = (model.decisions ?? []).map(decisionCard).join("");
   const readOnly = model.status === "readonly" || model.session?.readOnly;
   const canSend = Boolean(model.session) && !readOnly && model.status !== "loading";
+  const activeSessionId = model.session?.id;
+  const sessionSwitch = (model.hostSessions ?? [])
+    .map((s) => {
+      const sid = typeof s === "string" ? s : s?.id;
+      if (!sid) return "";
+      const on = sid === activeSessionId ? "on" : "";
+      return `<button type="button" class="${on}" data-chat-session="${escapeHtml(sid)}">${escapeHtml(sid)}</button>`;
+    })
+    .join("");
   const sessionActions = `
     <div class="chat-session-actions actions">
+      ${sessionSwitch}
       ${
         model.capabilities?.createSession
           ? `<button type="button" data-chat-create>Create session</button>`
@@ -357,6 +411,13 @@ export function bindChatView(root, handlers) {
 
   el.addEventListener("input", (event) => {
     if (event.target?.name === "text") ui.draft = event.target.value;
+    const card = event.target.closest?.(".chat-decide-card");
+    if (card?.dataset.requestId && event.target.name) {
+      captureDecisionDrafts();
+    }
+  });
+  el.addEventListener("change", (event) => {
+    if (event.target.closest?.(".chat-decide-card")) captureDecisionDrafts();
   });
 
   el.addEventListener("keydown", (event) => {
@@ -400,6 +461,11 @@ export function bindChatView(root, handlers) {
     }
     if (event.target.closest("[data-chat-resume]")) {
       await handlers.resumeSession?.();
+      return;
+    }
+    const sessionBtn = event.target.closest("[data-chat-session]");
+    if (sessionBtn) {
+      await handlers.selectSession?.(sessionBtn.dataset.chatSession);
       return;
     }
 

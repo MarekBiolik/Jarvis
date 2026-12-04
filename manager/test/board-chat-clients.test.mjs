@@ -218,23 +218,42 @@ describe("fixture board/chat SDK", () => {
       const twins = board.cards.filter((c) => c.task === "PROJ-123");
       assert.equal(twins.length, 2);
       assert.equal(twins.every((c) => c.assigned !== true), true);
+      assert.equal(twins[0].key, "board/PROJ-123/api");
+      assert.equal(twins[1].key, "board/PROJ-123/docs");
 
-      const a = await fetch(`${base}/api/chat/target?key=card-proj-123-a`).then((r) => r.json());
-      const b = await fetch(`${base}/api/chat/target?key=card-proj-123-b`).then((r) => r.json());
-      assert.equal(a.session.id, "sess-a");
-      assert.equal(b.session.id, "sess-b");
+      const a = await fetch(
+        `${base}/api/chat/target?key=${encodeURIComponent("board/PROJ-123/api")}`,
+      ).then((r) => r.json());
+      const b = await fetch(
+        `${base}/api/chat/target?key=${encodeURIComponent("board/PROJ-123/docs")}`,
+      ).then((r) => r.json());
+      assert.equal(a.session.id, "session-a");
+      assert.equal(b.session.id, "session-b");
       assert.notEqual(a.session.id, b.session.id);
-      assert.equal(a.session_host.backend, "sdk");
+      assert.equal(a.session.backend, "sdk");
+      assert.equal(a.session_host.backend, undefined);
+      assert.equal(a.workflow.create, false);
+      assert.equal(a.workflow.resume, true);
 
-      const noPause = board.cards.find((c) => c.key === "card-proj-123-b");
+      const noPause = board.cards.find((c) => c.key === "board/PROJ-123/docs");
       assert.deepEqual(noPause.actions, []);
 
       const denied = await fetch(
-        `${base}/api/board/cards/card-proj-123-b/actions/pause`,
+        `${base}/api/board/cards/${encodeURIComponent("board/PROJ-123/docs")}/actions/pause`,
         { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
       );
       assert.equal(denied.status, 400);
-      assert.equal(state.cards.find((c) => c.key === "card-proj-123-b").activity.state, "idle");
+      assert.equal(
+        state.cards.find((c) => c.key === "board/PROJ-123/docs").activity.state,
+        "idle",
+      );
+
+      const history = await fetch(
+        `${base}/api/chat/history?key=${encodeURIComponent("board/PROJ-123/api")}&session=session-a`,
+      ).then((r) => r.json());
+      assert.equal(history.events[0].type, "user.message");
+      assert.equal(typeof history.events[0].data.content, "string");
+      assert.ok(a.session_host.sessions.some((s) => s.id === "session-a-archive"));
     } finally {
       server.close();
     }
@@ -247,7 +266,14 @@ describe("fixture board/chat SDK", () => {
         this.sent = [];
         queueMicrotask(() => {
           this.onopen?.();
-          this.onmessage?.({ data: JSON.stringify({ type: "ready", history: true }) });
+          this.onmessage?.({
+            data: JSON.stringify({
+              type: "ready",
+              sessionId: "session-b",
+              historyTruncated: false,
+              historyCursor: null,
+            }),
+          });
         });
       }
       send(data) {
@@ -262,38 +288,40 @@ describe("fixture board/chat SDK", () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (url) => {
       const u = String(url);
-      if (u.includes("key=card-proj-123-a") && u.includes("target")) {
+      if (u.includes(encodeURIComponent("board/PROJ-123/api")) && u.includes("target")) {
         await waitA;
         return {
           ok: true,
           json: async () => ({
-            card: { key: "card-proj-123-a", task: "PROJ-123", title: "A" },
+            card: { key: "board/PROJ-123/api", task: "PROJ-123", title: "A" },
             session: {
-              id: "sess-a",
+              id: "session-a",
               state: "idle",
               readOnly: false,
               chat_available: true,
               generation: 1,
+              backend: "sdk",
             },
-            session_host: { backend: "sdk" },
-            workflow: { canCreate: false, canResume: true },
+            session_host: { sessions: [{ id: "session-a" }] },
+            workflow: { create: false, resume: true },
           }),
         };
       }
-      if (u.includes("key=card-proj-123-b") && u.includes("target")) {
+      if (u.includes(encodeURIComponent("board/PROJ-123/docs")) && u.includes("target")) {
         return {
           ok: true,
           json: async () => ({
-            card: { key: "card-proj-123-b", task: "PROJ-123", title: "B" },
+            card: { key: "board/PROJ-123/docs", task: "PROJ-123", title: "B" },
             session: {
-              id: "sess-b",
+              id: "session-b",
               state: "idle",
               readOnly: false,
               chat_available: true,
               generation: 1,
+              backend: "sdk",
             },
-            session_host: { backend: "sdk" },
-            workflow: { canCreate: true, canResume: true },
+            session_host: { sessions: [{ id: "session-b" }] },
+            workflow: { create: true, resume: true },
           }),
         };
       }
@@ -301,9 +329,9 @@ describe("fixture board/chat SDK", () => {
         return {
           ok: true,
           json: async () => ({
-            events: u.includes("sess-a")
-              ? [{ id: "from-a", type: "assistant_message", text: "A" }]
-              : [{ id: "from-b", type: "assistant_message", text: "B" }],
+            events: u.includes("session-a")
+              ? [{ id: "from-a", type: "assistant.message", data: { content: "A" } }]
+              : [{ id: "from-b", type: "assistant.message", data: { content: "B" } }],
             cursor: null,
             hasMore: false,
           }),
@@ -313,11 +341,11 @@ describe("fixture board/chat SDK", () => {
     };
     try {
       const chat = createSdkChatClient({ WebSocketImpl: FakeWs });
-      const pendingA = chat.selectCard("card-proj-123-a");
-      await chat.selectCard("card-proj-123-b");
+      const pendingA = chat.selectCard("board/PROJ-123/api");
+      await chat.selectCard("board/PROJ-123/docs");
       releaseA();
       await pendingA;
-      assert.equal(chat.getModel().session.id, "sess-b");
+      assert.equal(chat.getModel().session.id, "session-b");
       assert.equal(
         chat.getModel().messages.some((m) => m.id === "from-a"),
         false,

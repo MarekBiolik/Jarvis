@@ -18,8 +18,8 @@ import { createSdkChatClient } from "./clients/sdk-chat.js";
 export const SOURCE_MODE = "local";
 
 export const WRITE_INTENT = {
-  name: "x-jarvis-intent",
-  value: "fixture",
+  name: "X-Jarvis-Board",
+  value: "1",
 };
 
 export const BOARD_PATHS = {

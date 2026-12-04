@@ -67,13 +67,7 @@ function cardToAgent(card) {
     ? Boolean(pause.holdNext) || pause.label === "Resume"
     : state === "hold";
   const assigned = card.assigned === true;
-  // Unassigned cards never sit in Mine; keep them on Watch (analysis/review).
-  let column = card.phase;
-  if (!assigned && MINE_IDS.has(column)) {
-    column = column === "merged" || column === "pr-maintain" || column === "verification"
-      ? "review"
-      : "analysis";
-  }
+  const column = card.phase;
   return {
     key: card.key,
     task: card.task,
@@ -422,7 +416,8 @@ export function updateBoard(state, selected) {
   const next = rawCards
     .filter((c) => {
       if (WATCH_IDS.has(c.phase)) return true;
-      if (MINE_IDS.has(c.phase)) return true; // assigned remapped in cardToAgent
+      // Mine columns only for explicitly assigned cards.
+      if (MINE_IDS.has(c.phase)) return c.assigned === true;
       return false;
     })
     .map(cardToAgent);

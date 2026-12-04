@@ -8,8 +8,8 @@ const PORT = Number(process.env.JARVIS_FIXTURE_PORT ?? 5212);
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const UI_ROOT = path.join(PACKAGE_ROOT, "ui");
 const ORBIT_ROOT = path.resolve(PACKAGE_ROOT, "..", "board");
-const INTENT_HEADER = "x-jarvis-intent";
-const INTENT_VALUE = "fixture";
+const INTENT_HEADER = "x-jarvis-board";
+const INTENT_VALUE = "1";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -29,8 +29,8 @@ import { createSdkChatClient } from "./clients/sdk-chat.js";
 export const SOURCE_MODE = "sdk";
 
 export const WRITE_INTENT = {
-  name: "x-jarvis-intent",
-  value: "fixture",
+  name: "X-Jarvis-Board",
+  value: "1",
 };
 
 export const BOARD_PATHS = {
@@ -60,41 +60,46 @@ function now() {
   return new Date().toISOString();
 }
 
+function sdkEvent(id, type, data, agentId) {
+  const ev = { id, type, data };
+  if (agentId) ev.agentId = agentId;
+  return ev;
+}
+
 function createState() {
-  const older = Array.from({ length: 8 }, (_, i) => ({
-    id: `old-${i + 1}`,
-    type: i % 2 === 0 ? "user_message" : "assistant_message",
-    text: i % 2 === 0 ? `Older note ${i + 1}` : `Earlier agent reply ${i + 1}`,
-    at: `2026-01-01T00:0${i}:00.000Z`,
-  }));
+  const older = Array.from({ length: 8 }, (_, i) =>
+    sdkEvent(
+      `old-${i + 1}`,
+      i % 2 === 0 ? "user.message" : "assistant.message",
+      {
+        content:
+          i % 2 === 0 ? `Older note ${i + 1}` : `Earlier agent reply ${i + 1}`,
+      },
+    ),
+  );
   const recentA = [
-    {
-      id: "a-1",
-      type: "user_message",
-      text: "Please implement the export path.",
-      at: "2026-02-01T10:00:00.000Z",
-    },
-    {
-      id: "a-2",
-      type: "assistant_message",
-      text: "Working on `repo-a` with skill **brain**.\n\n```diff\n@@\n-export function legacy() {}\n+export function exportCsv() {}\n```",
-      at: "2026-02-01T10:01:00.000Z",
-    },
-    {
-      id: "a-tool",
-      type: "tool_status",
-      name: "session-status",
-      status: "ok",
-      text: "Listed files in repo-a",
-      at: "2026-02-01T10:01:30.000Z",
-    },
+    sdkEvent("a-1", "user.message", {
+      content: "Please implement the export path.",
+    }),
+    sdkEvent("a-2", "assistant.message", {
+      content:
+        "Working on `repo-a` with skill **brain**.\n\n```diff\n@@\n-export function legacy() {}\n+export function exportCsv() {}\n```",
+    }),
+    sdkEvent("a-tool-start", "tool.execution_start", {
+      toolCallId: "a-tool",
+      toolName: "session-status",
+    }),
+    sdkEvent("a-tool-done", "tool.execution_complete", {
+      toolCallId: "a-tool",
+      result: "Listed files in repo-a",
+    }),
   ];
   return {
     dropBoard: false,
     failDecide: false,
     cards: [
       {
-        key: "card-proj-123-a",
+        key: "board/PROJ-123/api",
         task: "PROJ-123",
         title: "Export history CSV",
         subtask: "api",
@@ -104,7 +109,7 @@ function createState() {
         jira_url: "https://example.test/browse/PROJ-123",
         pr: null,
         activity: { state: "waiting", since: now(), reason: "Needs input" },
-        sessions: [{ id: "sess-a", provider: "sdk" }],
+        sessions: [{ id: "session-a", provider: "sdk" }],
         kind: "other",
         assigned: false,
         task_subtask_count: 2,
@@ -112,7 +117,7 @@ function createState() {
         updatedAt: now(),
       },
       {
-        key: "card-proj-123-b",
+        key: "board/PROJ-123/docs",
         task: "PROJ-123",
         title: "Export history CSV",
         subtask: "docs",
@@ -122,7 +127,7 @@ function createState() {
         jira_url: "https://example.test/browse/PROJ-123",
         pr: null,
         activity: { state: "idle", since: now() },
-        sessions: [{ id: "sess-b", provider: "sdk" }],
+        sessions: [{ id: "session-b", provider: "sdk" }],
         kind: "other",
         assigned: false,
         task_subtask_count: 2,
@@ -130,7 +135,7 @@ function createState() {
         updatedAt: now(),
       },
       {
-        key: "card-readonly",
+        key: "board/PROJ-200/default",
         task: "PROJ-200",
         title: "Archived spike",
         subtask: "default",
@@ -140,7 +145,7 @@ function createState() {
         jira_url: null,
         pr: "https://example.test/repo-a/pull/3",
         activity: { state: "idle", since: now() },
-        sessions: [{ id: "sess-ro", provider: "sdk", ended: true }],
+        sessions: [{ id: "session-ro", provider: "sdk", ended: true }],
         kind: "other",
         assigned: false,
         task_subtask_count: 1,
@@ -149,13 +154,17 @@ function createState() {
       },
     ],
     sessions: {
-      "card-proj-123-a": {
-        id: "sess-a",
+      "board/PROJ-123/api": {
+        id: "session-a",
         state: "waiting",
         readOnly: false,
+        backend: "sdk",
         chat_available: true,
         generation: 3,
-        altSession: "sess-a-archive",
+        hostSessions: [
+          { id: "session-a" },
+          { id: "session-a-archive" },
+        ],
         older,
         events: recentA,
         snapshot: {
@@ -163,113 +172,133 @@ function createState() {
           permissions: [
             {
               requestId: "req-tool-1",
-              tool: "pr",
-              title: "Allow skill `pr`",
-              description: "Agent wants to run skill **pr** on `repo-a`.",
+              request: {
+                kind: "shell",
+                intention: "Agent wants to run skill **pr** on `repo-a`.",
+                fullCommandText: "skill pr --repo repo-a",
+              },
             },
           ],
-          userInput: {
-            requestId: "req-q-1",
-            title: "Which format?",
-            prompt: "Pick an export format.",
-            options: [
-              { id: "csv", label: "CSV" },
-              { id: "json", label: "JSON" },
-            ],
-            allowFreeform: true,
-          },
-          elicitation: {
-            requestId: "req-form-1",
-            title: "Export options",
-            description: "Fill the form for skill `brain`.",
-            fields: [
-              { id: "path", label: "Output path", type: "text", value: "out/export.csv" },
-              { id: "rows", label: "Row limit", type: "number", value: 100 },
-              { id: "gzip", label: "Compress", type: "boolean", value: false },
-              {
-                id: "format",
-                label: "Format",
-                type: "choice",
-                value: "csv",
-                options: [
-                  { id: "csv", label: "CSV" },
-                  { id: "json", label: "JSON" },
-                ],
+          userInput: [
+            {
+              requestId: "req-q-1",
+              request: {
+                question: "Pick an export format.",
+                choices: ["csv", "json"],
+                allowFreeform: true,
               },
-              {
-                id: "cols",
-                label: "Columns",
-                type: "multi",
-                value: ["date"],
-                options: [
-                  { id: "date", label: "Date" },
-                  { id: "user", label: "User" },
-                ],
+            },
+          ],
+          elicitation: [
+            {
+              requestId: "req-form-1",
+              request: {
+                message: "Fill the form for skill `brain`.",
+                requestedSchema: {
+                  required: ["path"],
+                  properties: {
+                    path: {
+                      type: "string",
+                      title: "Output path",
+                      default: "out/export.csv",
+                    },
+                    rows: {
+                      type: "number",
+                      title: "Row limit",
+                      default: 100,
+                    },
+                    gzip: {
+                      type: "boolean",
+                      title: "Compress",
+                      default: false,
+                    },
+                    format: {
+                      type: "string",
+                      title: "Format",
+                      enum: ["csv", "json"],
+                      default: "csv",
+                    },
+                    cols: {
+                      type: "array",
+                      title: "Columns",
+                      items: { enum: ["date", "user"] },
+                      default: ["date"],
+                    },
+                  },
+                },
               },
-            ],
-          },
-          plan: {
-            requestId: "req-plan-1",
-            title: "Proposed plan",
-            body: "1. Wire export\n2. Add tests\n3. Open PR via skill `pr`",
-            actions: [
-              { id: "ship", label: "Ship as proposed" },
-              { id: "revise", label: "Revise scope" },
-            ],
-          },
+            },
+          ],
+          plans: [
+            {
+              requestId: "req-plan-1",
+              request: {
+                summary: "Proposed plan",
+                planContent: "1. Wire export\n2. Add tests\n3. Open PR via skill `pr`",
+                actions: [
+                  { id: "ship", label: "Ship as proposed" },
+                  { id: "revise", label: "Revise scope" },
+                ],
+                recommendedAction: "ship",
+              },
+            },
+          ],
+          plan: "1. Wire export\n2. Add tests\n3. Open PR via skill `pr`",
         },
-        canCreate: false,
-        canResume: true,
+        create: false,
+        resume: true,
       },
-      "card-proj-123-b": {
-        id: "sess-b",
+      "board/PROJ-123/docs": {
+        id: "session-b",
         state: "idle",
         readOnly: false,
+        backend: "sdk",
         chat_available: true,
         generation: 1,
+        hostSessions: [{ id: "session-b" }],
         older: [],
         events: [
-          {
-            id: "b-1",
-            type: "assistant_message",
-            text: "Second subtask session for the same ticket.",
-            at: "2026-02-01T11:00:00.000Z",
-          },
+          sdkEvent("b-1", "assistant.message", {
+            content: "Second subtask session for the same ticket.",
+          }),
         ],
-        snapshot: { busy: false, permissions: [], userInput: null, elicitation: null, plan: null },
-        canCreate: true,
-        canResume: true,
+        snapshot: {
+          busy: false,
+          permissions: [],
+          userInput: [],
+          elicitation: [],
+          plans: [],
+          plan: null,
+        },
+        create: true,
+        resume: true,
       },
-      "card-readonly": {
-        id: "sess-ro",
+      "board/PROJ-200/default": {
+        id: "session-ro",
         state: "idle",
         readOnly: true,
+        backend: "sdk",
         chat_available: false,
         generation: 1,
+        hostSessions: [{ id: "session-ro" }],
         older: [],
         events: [
-          {
-            id: "ro-1",
-            type: "system",
-            text: "Session closed. Read only.",
-            at: "2026-01-15T00:00:00.000Z",
-          },
+          sdkEvent("ro-1", "session.error", {
+            message: "Session closed. Read only.",
+          }),
         ],
-        snapshot: { busy: false },
-        canCreate: false,
-        canResume: false,
+        snapshot: { busy: false, permissions: [], userInput: [], elicitation: [], plans: [], plan: null },
+        create: false,
+        resume: false,
       },
     },
     archives: {
-      "sess-a-archive": {
-        id: "sess-a-archive",
+      "session-a-archive": {
+        id: "session-a-archive",
         events: [
-          {
-            id: "arch-1",
-            type: "assistant_message",
-            text: "Archived turn from a prior generation.",
-            at: "2026-01-20T00:00:00.000Z",
-          },
+          sdkEvent("arch-1", "assistant.message", {
+            content: "Archived turn from a prior generation.",
+          }),
         ],
       },
     },
@@ -357,11 +386,30 @@ function broadcast(state, cardKey, event) {
 
 function resolveSession(state, cardKey, sessionId) {
   const active = state.sessions[cardKey];
-  if (active && (!sessionId || sessionId === active.id)) return { kind: "active", session: active };
+  if (active && (!sessionId || sessionId === active.id)) {
+    return { kind: "active", session: active, cardKey };
+  }
   if (sessionId && state.archives[sessionId]) {
-    return { kind: "archive", session: state.archives[sessionId] };
+    return { kind: "archive", session: state.archives[sessionId], cardKey };
   }
   return null;
+}
+
+function requestExists(session, requestId) {
+  const snap = session.snapshot ?? {};
+  for (const p of snap.permissions ?? []) {
+    if (p.requestId === requestId) return true;
+  }
+  for (const q of snap.userInput ?? []) {
+    if (q.requestId === requestId) return true;
+  }
+  for (const e of snap.elicitation ?? []) {
+    if (e.requestId === requestId) return true;
+  }
+  for (const p of snap.plans ?? []) {
+    if (p.requestId === requestId) return true;
+  }
+  return false;
 }
 
 function streamReply(state, cardKey, text) {
@@ -370,30 +418,23 @@ function streamReply(state, cardKey, text) {
   const messageId = `stream-${Date.now()}`;
   const parts = text.match(/.{1,18}/gs) || [text];
   session.snapshot.busy = true;
-  broadcast(state, cardKey, { type: "snapshot", snapshot: session.snapshot });
+  broadcast(state, cardKey, { type: "snapshot", ...session.snapshot });
   let i = 0;
   const tick = () => {
     if (i >= parts.length) {
       const full = parts.join("");
-      const event = {
-        id: messageId,
-        type: "assistant_message",
-        text: full,
-        at: now(),
-      };
+      const event = sdkEvent(messageId, "assistant.message", { content: full });
       session.events.push(event);
       session.snapshot.busy = false;
-      broadcast(state, cardKey, {
-        type: "event",
-        event: { type: "stream_end", messageId, text: full },
-      });
       broadcast(state, cardKey, { type: "event", event });
-      broadcast(state, cardKey, { type: "snapshot", snapshot: session.snapshot });
+      broadcast(state, cardKey, { type: "snapshot", ...session.snapshot });
       return;
     }
     broadcast(state, cardKey, {
       type: "event",
-      event: { type: "assistant_delta", messageId, text: parts[i] },
+      event: sdkEvent(messageId, "assistant.message_delta", {
+        deltaContent: parts[i],
+      }),
     });
     i += 1;
     setTimeout(tick, 35);
@@ -407,12 +448,39 @@ function clearRequest(session, requestId) {
   if (Array.isArray(snap.permissions)) {
     snap.permissions = snap.permissions.filter((p) => p.requestId !== requestId);
   }
-  if (snap.userInput?.requestId === requestId) snap.userInput = null;
-  if (snap.elicitation?.requestId === requestId) snap.elicitation = null;
-  if (snap.plan?.requestId === requestId) snap.plan = null;
+  if (Array.isArray(snap.userInput)) {
+    snap.userInput = snap.userInput.filter((q) => q.requestId !== requestId);
+  }
+  if (Array.isArray(snap.elicitation)) {
+    snap.elicitation = snap.elicitation.filter((e) => e.requestId !== requestId);
+  }
   if (Array.isArray(snap.plans)) {
     snap.plans = snap.plans.filter((p) => p.requestId !== requestId);
   }
+}
+
+function targetPayload(card, session) {
+  return {
+    card,
+    session: session
+      ? {
+          id: session.id,
+          state: session.state,
+          readOnly: session.readOnly,
+          chat_available: session.chat_available,
+          generation: session.generation,
+          backend: session.backend,
+        }
+      : null,
+    // session_host has no backend — transport comes from session.backend.
+    session_host: {
+      sessions: session?.hostSessions ?? [],
+    },
+    workflow: {
+      create: Boolean(session?.create),
+      resume: Boolean(session?.resume),
+    },
+  };
 }
 
 export function createFixtureServer(state = createState()) {
@@ -464,9 +532,51 @@ export function createFixtureServer(state = createState()) {
         send(res, 200, { ok: true, failDecide: state.failDecide });
         return;
       }
+      if (req.method === "POST" && url.pathname === "/api/fixture/rotate-session") {
+        const body = await readBody(req);
+        const key = String(body.key || "board/PROJ-123/api");
+        const session = state.sessions[key];
+        if (!session) {
+          send(res, 404, { error: { code: "no_session", message: "No session" } });
+          return;
+        }
+        const previousId = session.id;
+        state.archives[previousId] = {
+          id: previousId,
+          events: [...session.events],
+        };
+        session.id = `session-a-rot-${Date.now()}`;
+        session.generation = Number(session.generation || 1) + 1;
+        session.hostSessions = [
+          { id: session.id },
+          { id: previousId },
+          ...(session.hostSessions ?? []).filter(
+            (s) => s.id !== previousId && s.id !== session.id,
+          ),
+        ];
+        session.events = [
+          sdkEvent(`rot-${Date.now()}`, "assistant.message", {
+            content: `Rotated session from ${previousId}.`,
+          }),
+        ];
+        const card = state.cards.find((c) => c.key === key);
+        if (card) {
+          card.sessions = [{ id: session.id, provider: "sdk" }];
+          card.updatedAt = now();
+        }
+        send(res, 200, {
+          ok: true,
+          session: {
+            id: session.id,
+            generation: session.generation,
+            previousId,
+          },
+        });
+        return;
+      }
 
       const actionMatch = url.pathname.match(
-        /^\/api\/board\/cards\/([^/]+)\/actions\/([^/]+)$/,
+        /^\/api\/board\/cards\/(.+)\/actions\/([^/]+)$/,
       );
       if (req.method === "POST" && actionMatch) {
         send(res, 400, {
@@ -478,6 +588,7 @@ export function createFixtureServer(state = createState()) {
         return;
       }
 
+      // Card keys may contain slashes (board/PROJ-123/api) — match via query only.
       if (req.method === "GET" && url.pathname === "/api/chat/target") {
         const key = url.searchParams.get("key");
         const card = state.cards.find((c) => c.key === key);
@@ -486,23 +597,7 @@ export function createFixtureServer(state = createState()) {
           send(res, 404, { error: { code: "unknown_card", message: "Unknown card" } });
           return;
         }
-        send(res, 200, {
-          card,
-          session: session
-            ? {
-                id: session.id,
-                state: session.state,
-                readOnly: session.readOnly,
-                chat_available: session.chat_available,
-                generation: session.generation,
-              }
-            : null,
-          session_host: { backend: "sdk" },
-          workflow: {
-            canCreate: Boolean(session?.canCreate),
-            canResume: Boolean(session?.canResume),
-          },
-        });
+        send(res, 200, targetPayload(card, session));
         return;
       }
 
@@ -544,18 +639,46 @@ export function createFixtureServer(state = createState()) {
         if (!requireIntent(req, res)) return;
         const body = await readBody(req);
         const key = body.key;
+        const tier = body.tier;
+        if (tier !== "standard" && tier !== "high") {
+          send(res, 400, {
+            error: { code: "invalid_tier", message: "tier must be standard or high" },
+          });
+          return;
+        }
+        const existing = state.sessions[key];
+        if (existing && existing.create !== true) {
+          send(res, 403, {
+            error: { code: "create_disabled", message: "Create is not enabled" },
+          });
+          return;
+        }
         state.sessions[key] = {
-          id: `sess-new-${Date.now()}`,
+          id: `session-new-${Date.now()}`,
           state: "idle",
           readOnly: false,
+          backend: "sdk",
           chat_available: true,
           generation: 1,
+          hostSessions: [],
           older: [],
           events: [],
-          snapshot: { busy: false },
-          canCreate: false,
-          canResume: true,
+          snapshot: {
+            busy: false,
+            permissions: [],
+            userInput: [],
+            elicitation: [],
+            plans: [],
+            plan: null,
+          },
+          create: false,
+          resume: true,
         };
+        state.sessions[key].hostSessions = [{ id: state.sessions[key].id }];
+        const card = state.cards.find((c) => c.key === key);
+        if (card) {
+          card.sessions = [{ id: state.sessions[key].id, provider: "sdk" }];
+        }
         send(res, 200, {
           ok: true,
           session: {
@@ -563,6 +686,7 @@ export function createFixtureServer(state = createState()) {
             state: "idle",
             generation: 1,
             chat_available: true,
+            backend: "sdk",
           },
         });
         return;
@@ -576,6 +700,12 @@ export function createFixtureServer(state = createState()) {
           send(res, 404, { error: { code: "no_session", message: "No session" } });
           return;
         }
+        if (session.resume !== true) {
+          send(res, 403, {
+            error: { code: "resume_disabled", message: "Resume is not enabled" },
+          });
+          return;
+        }
         session.state = "working";
         session.generation = Number(session.generation || 1) + 1;
         send(res, 200, {
@@ -585,6 +715,7 @@ export function createFixtureServer(state = createState()) {
             state: session.state,
             generation: session.generation,
             chat_available: true,
+            backend: "sdk",
           },
         });
         return;
@@ -646,15 +777,47 @@ export function createFixtureServer(state = createState()) {
     }
     const cardKey = url.searchParams.get("key");
     const sessionId = url.searchParams.get("session");
+    const generation = url.searchParams.get("generation");
     const client = acceptWebSocket(req, socket, head);
     if (!client) return;
-    const sockKey = `${cardKey}:${sessionId}`;
+    const sockKey = `${cardKey}:${sessionId}:${generation ?? ""}`;
     state.sockets.set(sockKey, client);
     const session = state.sessions[cardKey];
-    client.send({ type: "ready", history: true });
-    if (session && session.id === sessionId) {
-      client.send({ type: "snapshot", snapshot: session.snapshot });
+
+    if (!session || session.id !== sessionId) {
+      client.send({
+        type: "error",
+        code: "session_mismatch",
+        message: "Session not active on this card",
+      });
+      return;
     }
+    if (session.chat_available === false) {
+      client.send({
+        type: "error",
+        code: "chat_unavailable",
+        message: "Chat is not available",
+      });
+      return;
+    }
+    // Archive ids never open a socket — history-only path.
+    if (state.archives[sessionId] && session.id !== sessionId) {
+      client.send({
+        type: "error",
+        code: "archive_readonly",
+        message: "Archive sessions have no live socket",
+      });
+      return;
+    }
+
+    client.send({
+      type: "ready",
+      sessionId: session.id,
+      historyTruncated: Boolean(session.older?.length),
+      historyCursor: session.older?.length ? "older" : null,
+    });
+    client.send({ type: "snapshot", ...session.snapshot });
+
     client.onMessage((raw) => {
       let data;
       try {
@@ -663,8 +826,19 @@ export function createFixtureServer(state = createState()) {
         return;
       }
       const sess = state.sessions[cardKey];
-      if (!sess || sess.readOnly) {
+      if (!sess || sess.readOnly || sess.id !== sessionId) {
         client.send({ type: "error", code: "readonly", message: "Session not writable" });
+        return;
+      }
+      if (
+        generation != null &&
+        String(sess.generation) !== String(generation)
+      ) {
+        client.send({
+          type: "error",
+          code: "stale_generation",
+          message: "Generation changed",
+        });
         return;
       }
       if (state.failDecide && data.type !== "message") {
@@ -676,12 +850,9 @@ export function createFixtureServer(state = createState()) {
         return;
       }
       if (data.type === "message") {
-        const event = {
-          id: `u-${Date.now()}`,
-          type: "user_message",
-          text: String(data.text || ""),
-          at: now(),
-        };
+        const event = sdkEvent(`u-${Date.now()}`, "user.message", {
+          content: String(data.text || ""),
+        });
         sess.events.push(event);
         broadcast(state, cardKey, { type: "event", event });
         streamReply(
@@ -691,27 +862,81 @@ export function createFixtureServer(state = createState()) {
         );
         return;
       }
-      if (
-        data.type === "permission" ||
-        data.type === "userInput" ||
-        data.type === "elicitation" ||
-        data.type === "plan"
-      ) {
+      if (data.type === "permission") {
         const requestId = String(data.requestId || "");
+        if (!requestExists(sess, requestId)) {
+          client.send({
+            type: "error",
+            code: "unknown_request",
+            message: "Unknown requestId",
+          });
+          return;
+        }
+        if (data.decision !== "allow" && data.decision !== "deny") {
+          client.send({
+            type: "error",
+            code: "invalid_decision",
+            message: "decision must be allow or deny",
+          });
+          return;
+        }
         clearRequest(sess, requestId);
-        const note = {
-          id: `d-${Date.now()}`,
-          type: "system",
-          text: `Decision ${requestId} handled (${data.type})`,
-          at: now(),
-        };
-        sess.events.push(note);
-        broadcast(state, cardKey, {
-          type: "event",
-          event: { type: "decision_resolved", requestId },
-        });
-        broadcast(state, cardKey, { type: "event", event: note });
-        broadcast(state, cardKey, { type: "snapshot", snapshot: sess.snapshot });
+        // Card stays until next snapshot omits it — do not fake a resolve event.
+        broadcast(state, cardKey, { type: "snapshot", ...sess.snapshot });
+        return;
+      }
+      if (data.type === "userInput") {
+        const requestId = String(data.requestId || "");
+        if (!requestExists(sess, requestId)) {
+          client.send({
+            type: "error",
+            code: "unknown_request",
+            message: "Unknown requestId",
+          });
+          return;
+        }
+        clearRequest(sess, requestId);
+        broadcast(state, cardKey, { type: "snapshot", ...sess.snapshot });
+        return;
+      }
+      if (data.type === "elicitation") {
+        const requestId = String(data.requestId || "");
+        if (!requestExists(sess, requestId)) {
+          client.send({
+            type: "error",
+            code: "unknown_request",
+            message: "Unknown requestId",
+          });
+          return;
+        }
+        if (
+          data.action !== "accept" &&
+          data.action !== "decline" &&
+          data.action !== "cancel"
+        ) {
+          client.send({
+            type: "error",
+            code: "invalid_action",
+            message: "elicitation.action must be accept, decline, or cancel",
+          });
+          return;
+        }
+        clearRequest(sess, requestId);
+        broadcast(state, cardKey, { type: "snapshot", ...sess.snapshot });
+        return;
+      }
+      if (data.type === "plan") {
+        const requestId = String(data.requestId || "");
+        if (!requestExists(sess, requestId)) {
+          client.send({
+            type: "error",
+            code: "unknown_request",
+            message: "Unknown requestId",
+          });
+          return;
+        }
+        clearRequest(sess, requestId);
+        broadcast(state, cardKey, { type: "snapshot", ...sess.snapshot });
       }
     });
     socket.on("close", () => {
