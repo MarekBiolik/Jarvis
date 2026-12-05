@@ -1,0 +1,12 @@
+{
+  "generatedAt": "2026-12-05T12:00:00.000Z",
+  "nodes": [
+    { "id": "core", "label": "Jarvis", "type": "core" },
+    { "id": "skill-brain", "label": "brain", "type": "skill" },
+    { "id": "proj-a", "label": "Project A", "type": "project" }
+  ],
+  "edges": [
+    { "from": "core", "to": "skill-brain" },
+    { "from": "core", "to": "proj-a" }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "card": {
+    "key": "board/PROJ-123/api",
+    "task": "PROJ-123",
+    "title": "Export history CSV",
+    "phase": "implement",
+    "project": "proj-a",
+    "repository": "repo-a",
+    "assigned": null,
+    "retained": false
+  },
+  "session": {
+    "id": "session-a",
+    "state": "waiting",
+    "readOnly": true,
+    "chat_available": true,
+    "generation": 3,
+    "backend": "sdk"
+  },
+  "session_host": {
+    "sessions": [{ "id": "session-a" }, { "id": "session-a-archive" }]
+  },
+  "workflow": {
+    "create": false,
+    "resume": false
+  }
+}

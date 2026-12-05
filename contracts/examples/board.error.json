@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "board_unavailable",
+    "message": "Board source failed"
+  }
+}

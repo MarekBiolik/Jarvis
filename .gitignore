@@ -15,3 +15,6 @@ manager/state/
 manager/scratch/
 manager/tasks/
 manager/node_modules/
+shell/dist/
+demo/tmp/
+

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/sessions.schema.json",
+  "type": "object",
+  "required": ["generatedAt", "sessions"],
+  "properties": {
+    "generatedAt": { "type": "string" },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": ["string", "null"] },
+          "status": { "type": ["string", "null"] },
+          "startedAt": { "type": ["string", "null"] },
+          "lastRecordedAt": { "type": ["string", "null"] },
+          "project": {
+            "type": ["object", "null"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" }
+            }
+          },
+          "associations": { "type": "array" },
+          "sources": { "type": "array", "items": { "type": "string" } },
+          "models": { "type": "array" },
+          "credits": {
+            "type": "object",
+            "properties": {
+              "value": { "type": ["number", "null"] },
+              "partial": { "type": "boolean" }
+            }
+          },
+          "tokens": { "type": ["object", "null"] }
+        }
+      }
+    }
+  }
+}

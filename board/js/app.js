@@ -31,7 +31,7 @@ function startSecondBrain(isDemo) {
     { key: 'timeline', label: 'Timeline', title: 'Timeline', layout: 'timeline' },
     { key: 'skills', label: 'Skills', title: 'Skills deck', deck: true },
     { key: 'rules', label: 'Rules', title: 'Rules deck', deck: true },
-    { key: 'usage', label: 'Usage', title: 'Usage', deck: true },
+    // Usage deck stays off until a separate /api/usage contract ships.
   ];
   let sessionUsage = null;
   let sessionUsageError = null;
@@ -237,9 +237,7 @@ function startSecondBrain(isDemo) {
   const fmtTok = (t) => (t >= 1000 ? `${(t / 1000).toFixed(1)}k` : String(t));
   let deckFilter = 'all';
   function managerUsageUrl() {
-    // Standalone board (`npm run open` on 5210) talks to the manager; /orbit/ already shares that origin.
-    if (location.port === '5210') return 'http://127.0.0.1:5211/api/usage';
-    return '/api/usage';
+    return null;
   }
 
   function formatUsageCosts(costs) {
@@ -255,20 +253,9 @@ function startSecondBrain(isDemo) {
   }
 
   async function ensureSessionUsage() {
-    if (sessionUsage || sessionUsageLoading) return;
-    sessionUsageLoading = true;
-    sessionUsageError = null;
-    try {
-      const res = await fetch(managerUsageUrl());
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-      sessionUsage = await res.json();
-    } catch (err) {
-      sessionUsageError = err?.message || String(err);
-      sessionUsage = null;
-    } finally {
-      sessionUsageLoading = false;
-      if (view.key === 'usage') renderDeck();
-    }
+    sessionUsage = null;
+    sessionUsageError = 'Usage panel disabled until a separate contract ships.';
+    sessionUsageLoading = false;
   }
 
   function renderDeck() {
@@ -1050,12 +1037,50 @@ function startSecondBrain(isDemo) {
   }
 }
 
-// Use the generated data.js when it exists; otherwise fall back to the bundled demo brain.
-if (window.BRAIN) startSecondBrain(false);
-else {
-  const s = document.createElement('script');
-  s.src = 'demo/data.js';
-  s.onload = () => startSecondBrain(true);
-  s.onerror = () => startSecondBrain(false);
-  document.head.appendChild(s);
+function normalizeOrbitPayload(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const nodes = Array.isArray(payload.nodes) ? payload.nodes : null;
+  if (!nodes) return null;
+  const edges = Array.isArray(payload.edges)
+    ? payload.edges
+    : Array.isArray(payload.links)
+      ? payload.links
+      : [];
+  const links = edges.map((e) => ({
+    source: e.source ?? e.from,
+    target: e.target ?? e.to,
+    kind: e.kind || 'structure',
+  })).filter((e) => e.source && e.target);
+  return {
+    ...payload,
+    nodes,
+    links,
+    stats: payload.stats || { connections: links.length, builtAt: Date.now() },
+  };
 }
+
+function showOrbitLoadError(message) {
+  const log = document.getElementById('boot-log');
+  const stage = document.getElementById('boot-stage');
+  const num = document.getElementById('boot-num');
+  if (log) log.textContent = `FATAL: ${message}`;
+  if (stage) stage.textContent = 'ORBIT UNAVAILABLE';
+  if (num) num.textContent = 'ERR';
+  document.title = 'JARVIS · Orbit unavailable';
+}
+
+async function loadOrbitFromHost() {
+  try {
+    const res = await fetch('/api/orbit', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`GET /api/orbit → HTTP ${res.status}`);
+    const payload = await res.json();
+    const brain = normalizeOrbitPayload(payload);
+    if (!brain) throw new Error('GET /api/orbit returned an invalid map payload');
+    window.BRAIN = brain;
+    startSecondBrain(false);
+  } catch (err) {
+    showOrbitLoadError(err?.message || String(err));
+  }
+}
+
+loadOrbitFromHost();

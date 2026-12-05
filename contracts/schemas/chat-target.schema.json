@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/chat-target.schema.json",
+  "title": "Jarvis chat target",
+  "description": "Success body for GET /api/chat/target?key=.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["card", "session", "session_host"],
+  "properties": {
+    "card": {
+      "type": "object",
+      "description": "Board card row (same fields the board view already loaded).",
+      "required": ["key", "task"],
+      "properties": {
+        "key": { "type": "string" },
+        "task": { "type": "string" },
+        "title": { "type": "string" },
+        "phase": { "type": "string" },
+        "assigned": { "type": ["boolean", "null"] },
+        "retained": { "type": "boolean" },
+        "project": { "type": "string" },
+        "repository": { "type": "string" }
+      }
+    },
+    "session": {
+      "type": ["object", "null"],
+      "description": "Active SDK session for this card, or null.",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "state": { "type": "string" },
+        "readOnly": { "type": "boolean" },
+        "chat_available": { "type": "boolean" },
+        "generation": { "type": "integer", "minimum": 0 },
+        "backend": {
+          "type": "string",
+          "description": "Transport discriminator; shell uses backend === sdk."
+        }
+      },
+      "required": ["id", "backend"]
+    },
+    "session_host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sessions"],
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "description": "Active + archive session ids (no backend field here).",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "type": "boolean",
+          "description": "Explicit true required to enable POST session/create."
+        },
+        "resume": {
+          "type": "boolean",
+          "description": "Explicit true required to enable POST session/resume."
+        }
+      }
+    }
+  }
+}

@@ -151,8 +151,6 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js" integrity="sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <!-- ?demo skips your data.js and shows the bundled demo brain (used for README screenshots). -->
-  <script>if (!/[?&]demo\b/.test(location.search)) document.write('<script src="data.js"><\/script>');</script>
   <script src="js/engine.js"></script>
   <script src="js/glyphs.js"></script>
   <script src="js/layouts.js"></script>
@@ -161,11 +159,5 @@
   <script src="js/settings-panel.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/app.js"></script>
-  <script>
-    if (location.port === "5210") {
-      const link = document.getElementById("nav-pipeline");
-      if (link) link.href = "http://127.0.0.1:5211/";
-    }
-  </script>
 </body>
 </html>
