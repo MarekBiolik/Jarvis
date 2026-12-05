@@ -1,7 +1,0 @@
-{
-  "defaults": {
-    "parallelRuns": 1,
-    "tickMinutes": 5,
-    "branchPrefix": "jarvis"
-  }
-}
