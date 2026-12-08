@@ -1113,6 +1113,8 @@ function laneByCol(laneId, columns) {
 
 function renderBoardDom() {
   if (!boardEl) return;
+  const scrollTop = boardEl.scrollTop;
+  const scrollLeft = boardEl.scrollLeft;
   const mineByCol = laneByCol("mine", MINE_COLUMNS);
   const previewByCol = laneByCol("preview", MINE_COLUMNS);
   const watchByCol = laneByCol("watch", WATCH_COLUMNS);
@@ -1124,7 +1126,12 @@ function renderBoardDom() {
   // Host notices / boardActions stay in the payload for hosts that need them,
   // but the Run board chrome no longer renders those top bars (ops live in Settings).
 
-  frag.appendChild(
+  // Inner row grows with lane content so the mine↔watch split stretches the full
+  // board height (not just the scrollport) while keeping the current min length.
+  const body = document.createElement("div");
+  body.className = "board-body";
+
+  body.appendChild(
     buildLane({
       id: "mine",
       title: "MINE",
@@ -1137,8 +1144,8 @@ function renderBoardDom() {
     const previewSplit = document.createElement("div");
     previewSplit.className = "board-split";
     previewSplit.setAttribute("aria-hidden", "true");
-    frag.appendChild(previewSplit);
-    frag.appendChild(
+    body.appendChild(previewSplit);
+    body.appendChild(
       buildLane({
         id: "preview",
         title: "PREVIEW",
@@ -1151,9 +1158,9 @@ function renderBoardDom() {
   const split = document.createElement("div");
   split.className = "board-split";
   split.setAttribute("aria-hidden", "true");
-  frag.appendChild(split);
+  body.appendChild(split);
 
-  frag.appendChild(
+  body.appendChild(
     buildLane({
       id: "watch",
       title: "WATCH",
@@ -1162,7 +1169,10 @@ function renderBoardDom() {
     }),
   );
 
+  frag.appendChild(body);
   boardEl.replaceChildren(frag);
+  boardEl.scrollTop = scrollTop;
+  boardEl.scrollLeft = scrollLeft;
   boardEl.classList.toggle("board-stale", boardUi.stale);
   boardEl.classList.toggle("board-readonly", writesBlocked && !boardUi.stale);
 
