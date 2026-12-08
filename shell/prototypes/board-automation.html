@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POC · Settings automation</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: #151922;
+      --pop: #1a1f2a;
+      --line: rgba(255,255,255,0.14);
+      --g100: #d7dbe3;
+      --g300: #8b93a3;
+      --g500: #5c6575;
+      --white: #f3f5f8;
+      --accent: #59cef8;
+      --on: #34d048;
+      --off: #6b7280;
+      --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      --sans: "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 70% 0%, rgba(89,206,248,0.07), transparent 55%),
+        var(--bg);
+      color: var(--white);
+      font: 400 14px/1.4 var(--sans);
+    }
+    .frame {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 28px 16px 110px;
+    }
+    .note {
+      margin: 0 0 14px;
+      color: var(--g300);
+      font: 500 0.72rem/1.4 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .note strong { color: var(--accent); }
+    .pop {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--pop);
+      box-shadow: 0 18px 48px rgba(0,0,0,0.4);
+      overflow: hidden;
+    }
+    .pop-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 16px 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .pop-head .kicker {
+      color: var(--accent);
+      font: 700 0.72rem/1 var(--mono);
+      letter-spacing: 0.14em;
+    }
+    .pop-head h1 {
+      margin: 6px 0 0;
+      font: 700 1.05rem/1.1 var(--sans);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .pop-head .close {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--g300);
+      cursor: pointer;
+    }
+    .body { padding: 14px 16px 16px; }
+    button { font: inherit; color: inherit; }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.04);
+      cursor: pointer;
+      padding: 0;
+      flex: none;
+    }
+    .icon-btn svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .icon-btn.on {
+      color: var(--on);
+      border-color: color-mix(in srgb, var(--on) 55%, transparent);
+      background: color-mix(in srgb, var(--on) 14%, transparent);
+    }
+    .icon-btn.off { color: var(--off); }
+    .hint { color: var(--g500); font: 400 0.72rem/1.25 var(--sans); }
+
+    .limit {
+      display: grid;
+      gap: 8px;
+      margin-bottom: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .limit label {
+      display: grid;
+      gap: 6px;
+      color: var(--g100);
+      font: 500 0.85rem/1.2 var(--sans);
+    }
+    .limit .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .limit input {
+      flex: 1;
+      height: 34px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: rgba(0,0,0,0.35);
+      color: var(--white);
+      padding: 0 10px;
+      font: 600 0.9rem/1 var(--mono);
+    }
+    .limit .save {
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+      background: color-mix(in srgb, var(--accent) 16%, transparent);
+      color: var(--white);
+      font: 600 0.75rem/1 var(--mono);
+      cursor: pointer;
+    }
+    .usage { margin: 0; color: var(--g300); font: 500 0.78rem/1.3 var(--sans); }
+
+    /* A: list rows, power + run */
+    .v-a { display: grid; gap: 8px; }
+    .v-a .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.03);
+    }
+    .v-a .copy { flex: 1; min-width: 0; }
+    .v-a .copy strong { display: block; font: 650 0.9rem/1.15 var(--sans); }
+    .v-a .ops { display: inline-flex; gap: 6px; }
+
+    /* B: denser, circular icons, no row chrome */
+    .v-b { display: grid; gap: 2px; }
+    .v-b .row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 4px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .v-b .row:last-child { border-bottom: 0; }
+    .v-b .copy { flex: 1; }
+    .v-b .copy strong { font: 650 0.92rem/1.15 var(--sans); }
+    .v-b .ops { display: inline-flex; gap: 8px; }
+    .v-b .icon-btn { width: 36px; height: 36px; border-radius: 999px; }
+
+    /* C: segmented control feel — big power as primary */
+    .v-c { display: grid; gap: 10px; }
+    .v-c .row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(0,0,0,0.25);
+      border: 1px solid transparent;
+    }
+    .v-c .row.on {
+      border-color: color-mix(in srgb, var(--on) 35%, transparent);
+      background: color-mix(in srgb, var(--on) 8%, rgba(0,0,0,0.25));
+    }
+    .v-c .copy strong { font: 700 0.95rem/1.15 var(--sans); }
+    .v-c .ops { display: inline-flex; align-items: center; gap: 8px; }
+    .v-c .icon-btn.on { width: 40px; height: 40px; border-radius: 12px; }
+    .v-c .icon-btn.run { width: 40px; height: 40px; border-radius: 12px; }
+
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(10,12,18,0.92);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.45);
+      backdrop-filter: blur(8px);
+    }
+    .switcher button {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.06);
+      cursor: pointer;
+    }
+    .switcher .meta {
+      min-width: 230px;
+      text-align: center;
+      font: 600 0.78rem/1.2 var(--mono);
+    }
+    .switcher .meta span {
+      display: block;
+      color: var(--g300);
+      font-weight: 500;
+      font-size: 0.68rem;
+      margin-top: 3px;
+    }
+    .state {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px dashed var(--line);
+      color: var(--g300);
+      font: 500 0.75rem/1.45 var(--mono);
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <!--
+    POC: Settings → Automation redesign (not board chrome).
+    Labels Auto-sesja / New Task / Pull Request; icon power toggle + icon manual run.
+  -->
+  <div class="frame">
+    <p class="note">POC · <strong>Settings → Automation</strong> · chosen <strong>A</strong> (shipped in settings)</p>
+    <div class="pop" role="dialog" aria-labelledby="settings-title">
+      <header class="pop-head">
+        <div>
+          <div class="kicker">SETTINGS</div>
+          <h1 id="settings-title">Automation</h1>
+        </div>
+        <button type="button" class="close" aria-label="Close">×</button>
+      </header>
+      <div class="body">
+        <div class="limit">
+          <label>
+            Daily agent launch limit
+            <span class="row">
+              <input data-cap type="number" min="1" value="10" />
+              <button type="button" class="save" data-save-cap>Save</button>
+            </span>
+          </label>
+          <p class="usage" id="usage">Used today: 2</p>
+        </div>
+        <div id="list"></div>
+      </div>
+    </div>
+    <pre class="state" id="state"></pre>
+  </div>
+
+  <div class="switcher" role="group" aria-label="Prototype variants">
+    <button type="button" data-dir="-1" aria-label="Previous variant">←</button>
+    <div class="meta" id="switcher-label"></div>
+    <button type="button" data-dir="1" aria-label="Next variant">→</button>
+  </div>
+
+  <script type="module">
+    const VARIANTS = [
+      { key: "A", name: "Soft rows", blurb: "kafelki · power + play po prawej" },
+      { key: "B", name: "Clean list", blurb: "bez boxów · okrągłe ikony" },
+      { key: "C", name: "Emphasis on", blurb: "większy power · wiersz świeci gdy ON" },
+    ];
+
+    const ITEMS = [
+      { id: "dispatch", label: "Auto Sesja", manual: false },
+      { id: "intake", label: "New Task", manual: true },
+      { id: "pr", label: "Pull Request", manual: true },
+    ];
+
+    const state = {
+      dailyCap: 10,
+      dailyCount: 2,
+      enabled: { dispatch: false, intake: false, pr: false },
+      lastAction: "—",
+    };
+
+    const powerSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M6.5 5.5a8 8 0 1 0 11 0"/></svg>`;
+    const runSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor" stroke="none"/></svg>`;
+
+    function iconToggle(id, on) {
+      const title = on ? "Turn off (schedule paused)" : "Turn on (schedule active)";
+      return `<button type="button" class="icon-btn ${on ? "on" : "off"}" data-toggle="${id}" aria-pressed="${on}" title="${title}" aria-label="${title}">${powerSvg}</button>`;
+    }
+    function iconRun(id) {
+      const title = "Run once now (manual)";
+      return `<button type="button" class="icon-btn run" data-run="${id}" title="${title}" aria-label="${title}">${runSvg}</button>`;
+    }
+    function copy(item) {
+      return `<div class="copy"><strong>${item.label}</strong></div>`;
+    }
+
+    function ops(item) {
+      // Order: manual run (when available), then turn on/off.
+      return `<div class="ops">
+        ${item.manual ? iconRun(item.id) : ""}
+        ${iconToggle(item.id, state.enabled[item.id])}
+      </div>`;
+    }
+
+    function variantA() {
+      return `<div class="v-a">${ITEMS.map((item) => `
+        <div class="row">
+          ${copy(item)}
+          ${ops(item)}
+        </div>`).join("")}</div>`;
+    }
+
+    function variantB() {
+      return `<div class="v-b">${ITEMS.map((item) => `
+        <div class="row">
+          ${copy(item)}
+          ${ops(item)}
+        </div>`).join("")}</div>`;
+    }
+
+    function variantC() {
+      return `<div class="v-c">${ITEMS.map((item) => `
+        <div class="row ${state.enabled[item.id] ? "on" : ""}">
+          ${copy(item)}
+          ${ops(item)}
+        </div>`).join("")}</div>`;
+    }
+
+    function currentKey() {
+      const raw = new URLSearchParams(location.search).get("variant") || "A";
+      return VARIANTS.some((v) => v.key === raw) ? raw : "A";
+    }
+
+    function setVariant(key) {
+      const url = new URL(location.href);
+      url.searchParams.set("variant", key);
+      history.replaceState(null, "", url);
+      render();
+    }
+
+    function dump() {
+      document.getElementById("usage").textContent = `Used today: ${state.dailyCount}`;
+      document.getElementById("state").textContent =
+        `enabled=${JSON.stringify(state.enabled)}\n` +
+        `dailyCap=${state.dailyCap} dailyCount=${state.dailyCount}\n` +
+        `lastAction=${state.lastAction}`;
+    }
+
+    function render() {
+      const key = currentKey();
+      const meta = VARIANTS.find((v) => v.key === key);
+      document.getElementById("switcher-label").innerHTML =
+        `${key} · ${meta.name}<span>${meta.blurb}</span>`;
+      const list = document.getElementById("list");
+      list.innerHTML = key === "B" ? variantB() : key === "C" ? variantC() : variantA();
+      const cap = document.querySelector("[data-cap]");
+      if (cap) cap.value = String(state.dailyCap);
+      dump();
+    }
+
+    document.querySelector(".body").addEventListener("click", (event) => {
+      const toggle = event.target.closest("[data-toggle]");
+      if (toggle) {
+        const id = toggle.dataset.toggle;
+        state.enabled[id] = !state.enabled[id];
+        state.lastAction = `${id} → ${state.enabled[id] ? "on" : "off"}`;
+        render();
+        return;
+      }
+      const run = event.target.closest("[data-run]");
+      if (run) {
+        state.lastAction = `${run.dataset.run} → manual run queued`;
+        dump();
+        return;
+      }
+      if (event.target.closest("[data-save-cap]")) {
+        const value = Number(document.querySelector("[data-cap]").value);
+        if (Number.isSafeInteger(value) && value >= 1) {
+          state.dailyCap = value;
+          state.lastAction = `dailyCap → ${value}`;
+          dump();
+        }
+      }
+    });
+
+    document.querySelector(".switcher").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-dir]");
+      if (!btn) return;
+      const dir = Number(btn.dataset.dir);
+      const idx = VARIANTS.findIndex((v) => v.key === currentKey());
+      const next = VARIANTS[(idx + dir + VARIANTS.length) % VARIANTS.length];
+      setVariant(next.key);
+    });
+
+    window.addEventListener("keydown", (event) => {
+      const tag = event.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || event.target?.isContentEditable) return;
+      if (event.key === "ArrowLeft") document.querySelector("[data-dir='-1']").click();
+      if (event.key === "ArrowRight") document.querySelector("[data-dir='1']").click();
+    });
+
+    render();
+  </script>
+</body>
+</html>

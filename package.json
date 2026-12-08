@@ -1,0 +1,31 @@
+{
+  "name": "jarvis-shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Jarvis shell UI, demo host, and versioned HTTP/WS contract",
+  "engines": {
+    "node": ">=18.3"
+  },
+  "scripts": {
+    "build": "node scripts/build-shell.mjs",
+    "demo": "npm run build && node demo/server.mjs",
+    "demo:second-host": "npm run build && node demo/second-host.mjs",
+    "contract:check": "node scripts/contract-check.mjs",
+    "test": "node --test shell/src/chat/model/*.test.mjs shell/lib/*.test.mjs shell/clients/*.test.mjs tools/orbit/*.test.mjs board/js/*.test.mjs demo/*.test.mjs scripts/*.test.mjs",
+    "orbit-scan": "node tools/orbit/orbit-scan.mjs",
+    "usage": "node board/scripts/scan-usage.mjs",
+    "poc:board-automation": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/board-automation.html?variant=A (demo must be running)')\"",
+    "poc:settings-draft": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/settings-draft.html?variant=A (demo must be running)')\"",
+    "poc:watch-add": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/watch-add.html?variant=A (demo must be running)')\"",
+    "poc:card-actions": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/card-actions.html?variant=A (demo must be running)')\"",
+    "poc:watch-remove": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/watch-remove.html?variant=A (demo must be running)')\"",
+    "poc:agent-switch": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/agent-switch.html?variant=A (demo must be running)')\""
+  },
+  "devDependencies": {
+    "@fontsource/orbitron": "^5.3.1",
+    "@fontsource/roboto": "^5.3.0",
+    "@fontsource/roboto-mono": "^5.3.0",
+    "@fontsource/saira": "^5.3.0"
+  }
+}

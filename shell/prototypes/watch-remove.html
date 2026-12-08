@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POC · Watch remove</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --line: rgba(255, 255, 255, 0.14);
+      --g200: #b8bec9;
+      --g300: #8b93a3;
+      --g500: #5c6575;
+      --white: #f3f5f8;
+      --accent: #59cef8;
+      --pass: #34d048;
+      --fail: #f07178;
+      --merged: #c084fc;
+      --analysis: #a855f7;
+      --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      --sans: "Segoe UI", system-ui, sans-serif;
+      --card-w: 204px;
+      --chip: 34px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 20% 0%, rgba(89, 206, 248, 0.07), transparent 55%),
+        var(--bg);
+      color: var(--white);
+      font: 400 14px/1.4 var(--sans);
+    }
+    .frame {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 24px 16px 140px;
+    }
+    .note {
+      margin: 0 0 8px;
+      color: var(--g300);
+      font: 500 0.72rem/1.4 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .note strong { color: var(--accent); }
+    .rule {
+      margin: 0 0 16px;
+      color: var(--g500);
+      font: 500 0.7rem/1.45 var(--mono);
+    }
+    .pair {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      align-items: start;
+    }
+    .col-label {
+      width: 100%;
+      margin: 0 0 8px;
+      display: flex;
+      gap: 18px;
+      font: 600 0.62rem/1 var(--mono);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--g500);
+    }
+    .col-label span { width: var(--card-w); }
+    .card {
+      width: var(--card-w);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: linear-gradient(180deg, #121826 0%, #0b1020 100%);
+      padding: 8px;
+      position: relative;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+      display: grid;
+      grid-template-rows: auto auto 1fr auto;
+    }
+    .card.on { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(89, 206, 248, 0.35); }
+    .card.watch { outline: 1px solid rgba(168, 85, 247, 0.35); outline-offset: 2px; }
+    .meta {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 6px;
+      align-items: center;
+      padding: 0 2px 6px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font: 600 0.62rem/1.2 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--g300);
+    }
+    .meta .repo { color: var(--accent); }
+    .meta-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .subtask {
+      margin: 8px 2px 4px;
+      text-align: center;
+      font: 600 0.78rem/1.3 var(--mono);
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .health {
+      margin: 0 2px 4px;
+      text-align: center;
+      font: 500 0.62rem/1.2 var(--mono);
+      color: var(--g500);
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 120 / 142;
+      border-radius: 8px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(255, 220, 80, 0.16), transparent 55%),
+        rgba(255, 255, 255, 0.02);
+      display: grid;
+      place-items: center;
+      color: #f5c518;
+      font: 700 2rem/1 var(--mono);
+    }
+    .stage.idle { color: var(--pass); }
+    .agent-mark { pointer-events: none; opacity: 0.9; }
+    .switch {
+      position: absolute;
+      left: 6px;
+      top: 10%;
+      width: 28px;
+      height: 16px;
+      border-radius: 999px;
+      border: 1px solid #1f9a30;
+      background: var(--pass);
+      z-index: 2;
+      cursor: pointer;
+      padding: 0;
+    }
+    .switch.off { background: #d64545; border-color: #a83232; }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 14px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fff;
+    }
+    .switch.off::after { left: 1px; }
+    .status-row {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: var(--chip);
+      margin-top: 4px;
+    }
+    .led {
+      font: 700 0.72rem/1 var(--mono);
+      letter-spacing: 0.14em;
+      color: #f5c518;
+    }
+    .led.idle { color: var(--pass); }
+    .chip {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      min-width: var(--chip);
+      min-height: var(--chip);
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      box-sizing: border-box;
+      font: 700 0.86rem/1 var(--mono);
+      z-index: 1;
+    }
+    .chip.left { left: 2px; }
+    .chip.right { right: 2px; }
+    .gate {
+      width: var(--chip);
+      border: 1px solid rgba(52, 208, 72, 0.7);
+      background: rgba(52, 208, 72, 0.12);
+      color: var(--pass);
+    }
+    .pr-num {
+      padding: 0 8px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: #080b13;
+      color: #fff;
+      text-decoration: none;
+    }
+    .x {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: transparent;
+      color: var(--g300);
+      cursor: pointer;
+      font: 700 0.95rem/1 var(--mono);
+      padding: 0;
+    }
+    .x:hover { color: var(--fail); border-color: rgba(240, 113, 120, 0.55); }
+    .x.chip {
+      width: var(--chip);
+      height: var(--chip);
+      font-size: 1.05rem;
+    }
+    .x.ghost {
+      width: auto;
+      height: auto;
+      border: 0;
+      background: transparent;
+      color: var(--g500);
+      font: 600 0.62rem/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .x.ghost:hover { color: var(--fail); }
+    .x.stage-x {
+      position: absolute;
+      right: 6px;
+      top: 10%;
+      z-index: 2;
+    }
+    .bad-foot {
+      margin-top: 4px;
+      display: flex;
+    }
+    .bad-remove {
+      min-height: var(--chip);
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: #080b13;
+      color: #fff;
+      font: 700 0.78rem/1 var(--sans);
+      cursor: pointer;
+    }
+
+    /* A · × in meta (next to REPO) */
+    .v-a .card.watch .meta .repo { margin-right: 0; }
+
+    /* B · × opposite switch on stage */
+    /* (uses .stage-x) */
+
+    /* C · × in right status chip slot */
+    /* (uses .chip.right) */
+
+    /* D · hover reveal: × under meta, invisible until hover/focus */
+    .v-d .card.watch .hover-x {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      opacity: 0;
+      transition: opacity 0.12s ease;
+      z-index: 3;
+    }
+    .v-d .card.watch:hover .hover-x,
+    .v-d .card.watch:focus-within .hover-x {
+      opacity: 1;
+    }
+
+    .heights {
+      margin: 14px 0 0;
+      font: 600 0.7rem/1.4 var(--mono);
+      color: var(--g300);
+    }
+    .heights.ok { color: var(--pass); }
+    .heights.bad { color: var(--fail); }
+    .state {
+      margin: 12px 0 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      color: var(--g300);
+      font: 500 0.72rem/1.45 var(--mono);
+      white-space: pre-wrap;
+    }
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: #f3f5f8;
+      color: #111;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      font: 600 0.72rem/1.2 var(--mono);
+    }
+    .switcher button {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      border: 1px solid #111;
+      background: #111;
+      color: #fff;
+      cursor: pointer;
+      font: 700 0.9rem/1 var(--mono);
+    }
+    .switcher .meta-sw {
+      min-width: 260px;
+      text-align: center;
+    }
+    .switcher .meta-sw span {
+      display: block;
+      margin-top: 3px;
+      color: #555;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-size: 0.62rem;
+    }
+  </style>
+</head>
+<body>
+  <!--
+    POC: Watch Remove placements that keep card height == Mine
+    (agent stage + status LED aligned; switch on agent; Remove ≠ foot button).
+  -->
+  <div class="frame">
+    <p class="note">POC · <strong>watch remove</strong> · analysis / review · throwaway</p>
+    <p class="rule">Constraint: ta sama wysokość co Mine · agent + WAITING równo · switch na agencie · Remove nie dokłada rzędu pod LED</p>
+    <div class="col-label"><span>Mine (ref)</span><span>Watch</span></div>
+    <div id="board" class="pair"></div>
+    <p class="heights" id="heights"></p>
+    <pre class="state" id="state"></pre>
+  </div>
+
+  <div class="switcher" role="group" aria-label="Prototype variants">
+    <button type="button" data-dir="-1" aria-label="Previous variant">←</button>
+    <div class="meta-sw" id="switcher-label"></div>
+    <button type="button" data-dir="1" aria-label="Next variant">→</button>
+  </div>
+
+  <script type="module">
+    const VARIANTS = [
+      { key: "A", name: "Meta ×", blurb: "× next to REPO — zero foot chrome" },
+      { key: "B", name: "Stage mirror", blurb: "switch left · × right on agent" },
+      { key: "C", name: "Status slot", blurb: "× in #PR chip slot on LED row" },
+      { key: "D", name: "Hover ×", blurb: "× top-right on hover / focus" },
+      { key: "Z", name: "Baseline (bad)", blurb: "foot Remove button — height breaks" },
+    ];
+
+    const state = {
+      switchOn: { mine: true, watch: true },
+      removed: false,
+      lastAction: "—",
+    };
+
+    function sw(id, on) {
+      return `<button type="button" class="switch ${on ? "" : "off"}" data-switch="${id}" aria-label="Toggle"></button>`;
+    }
+
+    function mineCard(key) {
+      const on = state.switchOn.mine;
+      return `<article class="card on" data-card="mine">
+        <div class="meta"><span>PROJ-A</span><span class="repo">REPO-A</span></div>
+        <a class="subtask" href="#">PROJ-123: api</a>
+        <div class="stage">
+          ${sw("mine", on)}
+          <span class="agent-mark">?</span>
+        </div>
+        <div class="status-row">
+          <span class="chip left gate">✓</span>
+          <span class="led">WAITING</span>
+          <a class="chip right pr-num" href="#">#17</a>
+        </div>
+      </article>`;
+    }
+
+    function watchShell({ metaRight = "", stageExtra = "", statusRight = "", extras = "", hoverX = "" }) {
+      if (state.removed) {
+        return `<article class="card watch" data-card="watch"><p class="subtask" style="color:var(--g500)">removed</p></article>`;
+      }
+      const on = state.switchOn.watch;
+      return `<article class="card watch" data-card="watch" tabindex="0">
+        ${hoverX}
+        <div class="meta">
+          <span>PROJ-A</span>
+          <span class="meta-right">${metaRight}<span class="repo">REPO-A</span></span>
+        </div>
+        <div>
+          <a class="subtask" href="#">PROJ-300</a>
+          <p class="health">Session unknown</p>
+        </div>
+        <div class="stage">
+          ${sw("watch", on)}
+          ${stageExtra}
+          <span class="agent-mark">?</span>
+        </div>
+        <div class="status-row">
+          <span class="led">WAITING</span>
+          ${statusRight}
+        </div>
+        ${extras}
+      </article>`;
+    }
+
+    function variantA() {
+      return mineCard() + watchShell({
+        metaRight: `<button type="button" class="x" data-remove title="Remove from Watch">×</button>`,
+      });
+    }
+    function variantB() {
+      return mineCard() + watchShell({
+        stageExtra: `<button type="button" class="x stage-x" data-remove title="Remove from Watch">×</button>`,
+      });
+    }
+    function variantC() {
+      return mineCard() + watchShell({
+        statusRight: `<button type="button" class="x chip right" data-remove title="Remove from Watch">×</button>`,
+      });
+    }
+    function variantD() {
+      return mineCard() + watchShell({
+        hoverX: `<button type="button" class="x hover-x" data-remove title="Remove from Watch">×</button>`,
+      });
+    }
+    function variantZ() {
+      return mineCard() + watchShell({
+        extras: `<div class="bad-foot"><button type="button" class="bad-remove" data-remove>Remove</button></div>`,
+      });
+    }
+
+    function currentKey() {
+      const raw = new URLSearchParams(location.search).get("variant") || "A";
+      return VARIANTS.some((v) => v.key === raw) ? raw : "A";
+    }
+    function setVariant(key) {
+      const url = new URL(location.href);
+      url.searchParams.set("variant", key);
+      history.replaceState(null, "", url);
+      render();
+    }
+    function measure() {
+      const mine = document.querySelector('[data-card="mine"]');
+      const watch = document.querySelector('[data-card="watch"]');
+      const el = document.getElementById("heights");
+      if (!mine || !watch || state.removed) {
+        el.textContent = "";
+        el.className = "heights";
+        return;
+      }
+      const mh = Math.round(mine.getBoundingClientRect().height);
+      const wh = Math.round(watch.getBoundingClientRect().height);
+      const ok = mh === wh;
+      el.className = `heights ${ok ? "ok" : "bad"}`;
+      el.textContent = ok
+        ? `height OK · Mine=${mh}px · Watch=${wh}px`
+        : `height MISMATCH · Mine=${mh}px · Watch=${wh}px (Δ${wh - mh})`;
+    }
+    function dump() {
+      document.getElementById("state").textContent =
+        `variant=${currentKey()}\n` +
+        `switchOn=${JSON.stringify(state.switchOn)}\n` +
+        `removed=${state.removed}\n` +
+        `lastAction=${state.lastAction}`;
+    }
+    function render() {
+      const key = currentKey();
+      const meta = VARIANTS.find((v) => v.key === key);
+      document.getElementById("switcher-label").innerHTML =
+        `${key} · ${meta.name}<span>${meta.blurb}</span>`;
+      const root = document.getElementById("board");
+      root.className = `pair v-${key.toLowerCase()}`;
+      root.innerHTML =
+        key === "B" ? variantB()
+        : key === "C" ? variantC()
+        : key === "D" ? variantD()
+        : key === "Z" ? variantZ()
+        : variantA();
+      dump();
+      requestAnimationFrame(measure);
+    }
+
+    document.getElementById("board").addEventListener("click", (event) => {
+      const swBtn = event.target.closest("[data-switch]");
+      if (swBtn) {
+        const id = swBtn.dataset.switch;
+        state.switchOn[id] = !state.switchOn[id];
+        state.lastAction = `switch ${id} → ${state.switchOn[id] ? "on" : "off"}`;
+        render();
+        return;
+      }
+      if (event.target.closest("[data-remove]")) {
+        state.removed = true;
+        state.lastAction = "remove watch";
+        render();
+      }
+    });
+
+    document.querySelector(".switcher").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-dir]");
+      if (!btn) return;
+      const dir = Number(btn.dataset.dir);
+      const idx = VARIANTS.findIndex((v) => v.key === currentKey());
+      state.removed = false;
+      setVariant(VARIANTS[(idx + dir + VARIANTS.length) % VARIANTS.length].key);
+    });
+    window.addEventListener("keydown", (event) => {
+      const tag = event.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || event.target?.isContentEditable) return;
+      if (event.key === "ArrowLeft") document.querySelector("[data-dir='-1']").click();
+      if (event.key === "ArrowRight") document.querySelector("[data-dir='1']").click();
+    });
+    window.addEventListener("resize", measure);
+    render();
+  </script>
+</body>
+</html>

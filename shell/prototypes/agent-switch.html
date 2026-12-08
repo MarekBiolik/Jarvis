@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POC · Agent switch</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --line: rgba(255, 255, 255, 0.14);
+      --g300: #8b93a3;
+      --g500: #5c6575;
+      --white: #f3f5f8;
+      --accent: #59cef8;
+      --pass: #34d048;
+      --fail: #f07178;
+      --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      --sans: "Segoe UI", system-ui, sans-serif;
+      --card-w: 204px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 18% 0%, rgba(89, 206, 248, 0.08), transparent 55%),
+        var(--bg);
+      color: var(--white);
+      font: 400 14px/1.4 var(--sans);
+    }
+    .frame {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 24px 16px 140px;
+    }
+    .note {
+      margin: 0 0 6px;
+      color: var(--g300);
+      font: 500 0.72rem/1.4 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .note strong { color: var(--accent); }
+    .rule {
+      margin: 0 0 18px;
+      color: var(--g500);
+      font: 500 0.7rem/1.45 var(--mono);
+    }
+    .pair {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      align-items: start;
+    }
+    .col-label {
+      width: 100%;
+      display: flex;
+      gap: 18px;
+      margin: 0 0 8px;
+      font: 600 0.62rem/1 var(--mono);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--g500);
+    }
+    .col-label span { width: var(--card-w); }
+    .card {
+      width: var(--card-w);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: linear-gradient(180deg, #121826 0%, #0b1020 100%);
+      padding: 8px;
+      position: relative;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+    }
+    .card.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(89, 206, 248, 0.35), 0 8px 20px rgba(89, 206, 248, 0.12);
+    }
+    .meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 0 2px 6px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font: 600 0.62rem/1.2 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--g300);
+    }
+    .meta .repo { text-align: right; color: var(--accent); }
+    .subtask {
+      margin: 8px 2px 4px;
+      text-align: center;
+      font: 600 0.78rem/1.3 var(--mono);
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 120 / 142;
+      border-radius: 8px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(255, 220, 80, 0.14), transparent 55%),
+        rgba(255, 255, 255, 0.02);
+      display: grid;
+      place-items: center;
+    }
+    .stage.idle {
+      background:
+        radial-gradient(circle at 50% 42%, rgba(52, 208, 72, 0.14), transparent 55%),
+        rgba(255, 255, 255, 0.02);
+    }
+    .agent {
+      font: 700 2.4rem/1 var(--mono);
+      color: #f5c518;
+      pointer-events: none;
+    }
+    .stage.idle .agent { color: var(--pass); }
+    .led {
+      margin-top: 6px;
+      text-align: center;
+      font: 700 0.72rem/1 var(--mono);
+      letter-spacing: 0.14em;
+      color: #f5c518;
+    }
+    .led.idle { color: var(--pass); }
+
+    /* shared geometry — same pill, different color/alpha recipes */
+    .sw {
+      position: absolute;
+      left: 6px;
+      top: 10%;
+      z-index: 2;
+      width: 30px;
+      height: 16px;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+    .sw:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+    .sw-track {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 999px;
+      position: relative;
+    }
+    .sw-knob {
+      position: absolute;
+      top: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+    .sw[aria-checked="true"] .sw-knob { left: 15px; }
+    .sw[aria-checked="false"] .sw-knob { left: 2px; }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .sw-knob {
+        transition: left 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+      }
+      .sw-track {
+        transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, backdrop-filter 0.15s ease;
+      }
+    }
+
+    /* ═══════════════════════════════════════════
+       A · Glass tint — translucent fill, soft rim
+       track is mostly transparent; color is wash
+       ═══════════════════════════════════════════ */
+    .v-a .sw-track {
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+    }
+    .v-a .sw-knob {
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+    .v-a .sw[aria-checked="true"] .sw-track {
+      border-color: rgba(52, 208, 72, 0.55);
+      background: rgba(52, 208, 72, 0.28);
+      box-shadow:
+        inset 0 0 0 1px rgba(52, 208, 72, 0.18),
+        0 0 12px rgba(52, 208, 72, 0.22);
+    }
+    .v-a .sw[aria-checked="true"] .sw-knob {
+      background: rgba(210, 255, 220, 0.95);
+      box-shadow: 0 0 8px rgba(52, 208, 72, 0.55);
+    }
+    .v-a .sw[aria-checked="false"] .sw-track {
+      border-color: rgba(240, 113, 120, 0.5);
+      background: rgba(240, 113, 120, 0.22);
+      box-shadow:
+        inset 0 0 0 1px rgba(240, 113, 120, 0.14),
+        0 0 10px rgba(240, 113, 120, 0.18);
+    }
+    .v-a .sw[aria-checked="false"] .sw-knob {
+      background: rgba(255, 220, 222, 0.95);
+      box-shadow: 0 0 8px rgba(240, 113, 120, 0.45);
+    }
+
+    /* ═══════════════════════════════════════════
+       B · Accent ghost — cyan HUD, low-alpha body,
+       solid knob; OFF desaturates toward fail wash
+       ═══════════════════════════════════════════ */
+    .v-b .sw-track {
+      border: 1px solid rgba(89, 206, 248, 0.45);
+      background: rgba(89, 206, 248, 0.1);
+      box-shadow:
+        inset 0 0 10px rgba(89, 206, 248, 0.12),
+        0 0 8px rgba(89, 206, 248, 0.15);
+    }
+    .v-b .sw-knob {
+      background: var(--accent);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      box-shadow: 0 0 10px rgba(89, 206, 248, 0.75);
+      top: 1px;
+      width: 12px;
+      height: 12px;
+    }
+    .v-b .sw[aria-checked="true"] .sw-track {
+      border-color: rgba(52, 208, 72, 0.65);
+      background: rgba(52, 208, 72, 0.16);
+      box-shadow:
+        inset 0 0 12px rgba(52, 208, 72, 0.2),
+        0 0 12px rgba(52, 208, 72, 0.28);
+    }
+    .v-b .sw[aria-checked="true"] .sw-knob {
+      background: var(--pass);
+      box-shadow: 0 0 12px rgba(52, 208, 72, 0.9);
+    }
+    .v-b .sw[aria-checked="false"] .sw-track {
+      border-color: rgba(240, 113, 120, 0.55);
+      background: rgba(240, 113, 120, 0.12);
+      box-shadow:
+        inset 0 0 10px rgba(240, 113, 120, 0.15),
+        0 0 10px rgba(240, 113, 120, 0.2);
+    }
+    .v-b .sw[aria-checked="false"] .sw-knob {
+      background: var(--fail);
+      box-shadow: 0 0 10px rgba(240, 113, 120, 0.75);
+    }
+
+    /* ═══════════════════════════════════════════
+       C · Hollow outline — almost no fill; color
+       lives in border + knob glow only
+       ═══════════════════════════════════════════ */
+    .v-c .sw-track {
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      background: transparent;
+      box-shadow: none;
+    }
+    .v-c .sw-knob {
+      background: transparent;
+      border: 1.5px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+      top: 1px;
+      width: 12px;
+      height: 12px;
+    }
+    .v-c .sw[aria-checked="true"] .sw-track {
+      border-color: rgba(52, 208, 72, 0.85);
+      background: rgba(52, 208, 72, 0.08);
+      box-shadow: 0 0 14px rgba(52, 208, 72, 0.35);
+    }
+    .v-c .sw[aria-checked="true"] .sw-knob {
+      border-color: var(--pass);
+      background: rgba(52, 208, 72, 0.35);
+      box-shadow:
+        0 0 0 3px rgba(52, 208, 72, 0.12),
+        0 0 12px rgba(52, 208, 72, 0.8);
+    }
+    .v-c .sw[aria-checked="false"] .sw-track {
+      border-color: rgba(240, 113, 120, 0.8);
+      background: rgba(240, 113, 120, 0.07);
+      box-shadow: 0 0 12px rgba(240, 113, 120, 0.28);
+    }
+    .v-c .sw[aria-checked="false"] .sw-knob {
+      border-color: var(--fail);
+      background: rgba(240, 113, 120, 0.32);
+      box-shadow:
+        0 0 0 3px rgba(240, 113, 120, 0.1),
+        0 0 10px rgba(240, 113, 120, 0.7);
+    }
+
+    .state {
+      margin: 16px 0 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      color: var(--g300);
+      font: 500 0.72rem/1.45 var(--mono);
+      white-space: pre-wrap;
+    }
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: #f3f5f8;
+      color: #111;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      font: 600 0.72rem/1.2 var(--mono);
+    }
+    .switcher button {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      border: 1px solid #111;
+      background: #111;
+      color: #fff;
+      cursor: pointer;
+      font: 700 0.9rem/1 var(--mono);
+    }
+    .switcher .meta-sw {
+      min-width: 300px;
+      text-align: center;
+    }
+    .switcher .meta-sw span {
+      display: block;
+      margin-top: 3px;
+      color: #555;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-size: 0.62rem;
+    }
+  </style>
+</head>
+<body>
+  <!--
+    POC: Same pill geometry · three color/transparency recipes.
+  -->
+  <div class="frame">
+    <p class="note">POC · <strong>agent switch</strong> · color + transparency · throwaway</p>
+    <p class="rule">Ta sama geometria pilla · 3 przepisy koloru / alpha · ON / OFF · strzałki</p>
+    <div class="col-label"><span>ON</span><span>OFF</span></div>
+    <div id="board" class="pair"></div>
+    <pre class="state" id="state"></pre>
+  </div>
+
+  <div class="switcher" role="group" aria-label="Prototype variants">
+    <button type="button" data-dir="-1" aria-label="Previous variant">←</button>
+    <div class="meta-sw" id="switcher-label"></div>
+    <button type="button" data-dir="1" aria-label="Next variant">→</button>
+  </div>
+
+  <script type="module">
+    const VARIANTS = [
+      { key: "A", name: "Glass tint", blurb: "frosted wash · soft rim · white knob" },
+      { key: "B", name: "Accent ghost", blurb: "cyan HUD body · solid glowing knob" },
+      { key: "C", name: "Hollow outline", blurb: "near-zero fill · color in stroke + glow" },
+    ];
+
+    const state = { on: true, off: false, lastAction: "—" };
+
+    function switchMarkup(id, checked) {
+      return `<button type="button" class="sw" role="switch" aria-checked="${checked}" data-id="${id}" aria-label="Toggle">
+        <span class="sw-track" aria-hidden="true"><span class="sw-knob"></span></span>
+      </button>`;
+    }
+
+    function card({ id, checked, title, stage, selected }) {
+      const idle = stage === "IDLE";
+      return `<article class="card ${selected ? "selected" : ""}" data-card="${id}">
+        <div class="meta"><span>PROJ-A</span><span class="repo">REPO-A</span></div>
+        <div class="subtask">${title}</div>
+        <div class="stage ${idle ? "idle" : ""}">
+          ${switchMarkup(id, checked)}
+          <span class="agent">${idle ? "●" : "?"}</span>
+        </div>
+        <div class="led ${idle ? "idle" : ""}">${stage}</div>
+      </article>`;
+    }
+
+    function currentKey() {
+      const raw = new URLSearchParams(location.search).get("variant") || "A";
+      return VARIANTS.some((v) => v.key === raw) ? raw : "A";
+    }
+    function setVariant(key) {
+      const url = new URL(location.href);
+      url.searchParams.set("variant", key);
+      history.replaceState(null, "", url);
+      render();
+    }
+    function dump() {
+      document.getElementById("state").textContent =
+        `variant=${currentKey()}\n` +
+        `on=${state.on}\n` +
+        `off=${state.off}\n` +
+        `lastAction=${state.lastAction}`;
+    }
+    function render() {
+      const key = currentKey();
+      const meta = VARIANTS.find((v) => v.key === key);
+      document.getElementById("switcher-label").innerHTML =
+        `${key} · ${meta.name}<span>${meta.blurb}</span>`;
+      const root = document.getElementById("board");
+      root.className = `pair v-${key.toLowerCase()}`;
+      root.innerHTML =
+        card({ id: "on", checked: state.on, title: "PROJ-123: api", stage: "WAITING", selected: true }) +
+        card({ id: "off", checked: state.off, title: "PROJ-123: docs", stage: "IDLE", selected: false });
+      dump();
+    }
+
+    document.getElementById("board").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-id]");
+      if (!btn) return;
+      const id = btn.dataset.id;
+      state[id] = !state[id];
+      state.lastAction = `switch ${id} → ${state[id] ? "on" : "off"}`;
+      render();
+    });
+
+    document.querySelector(".switcher").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-dir]");
+      if (!btn) return;
+      const dir = Number(btn.dataset.dir);
+      const idx = VARIANTS.findIndex((v) => v.key === currentKey());
+      setVariant(VARIANTS[(idx + dir + VARIANTS.length) % VARIANTS.length].key);
+    });
+    window.addEventListener("keydown", (event) => {
+      const tag = event.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || event.target?.isContentEditable) return;
+      if (event.key === "ArrowLeft") document.querySelector("[data-dir='-1']").click();
+      if (event.key === "ArrowRight") document.querySelector("[data-dir='1']").click();
+    });
+    render();
+  </script>
+</body>
+</html>
