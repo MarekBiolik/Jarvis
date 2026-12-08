@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POC · Full-width icon</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: #121826;
+      --line: rgba(255, 255, 255, 0.14);
+      --g100: #d7dde8;
+      --g300: #8b93a3;
+      --g500: #5c6575;
+      --g700: #2a3140;
+      --white: #f3f5f8;
+      --accent: #59cef8;
+      --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      --sans: "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 50% 0%, rgba(89, 206, 248, 0.08), transparent 55%),
+        var(--bg);
+      color: var(--white);
+      font: 400 14px/1.4 var(--sans);
+    }
+    .frame {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 24px 16px 100px;
+    }
+    .note {
+      margin: 0 0 8px;
+      color: var(--g300);
+      font: 500 0.72rem/1.45 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .note strong { color: var(--accent); }
+    .blurb {
+      margin: 0 0 22px;
+      color: var(--g100);
+      max-width: 42rem;
+    }
+    .grid {
+      display: grid;
+      gap: 14px;
+    }
+    .card {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      align-items: center;
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: linear-gradient(180deg, #141b28 0%, #0e131c 100%);
+    }
+    .card.on {
+      border-color: rgba(89, 206, 248, 0.45);
+      box-shadow: 0 0 0 1px rgba(89, 206, 248, 0.12);
+    }
+    .meta h2 {
+      margin: 0 0 4px;
+      font: 600 0.95rem/1.2 var(--sans);
+    }
+    .meta p {
+      margin: 0;
+      color: var(--g300);
+      font: 400 0.82rem/1.35 var(--sans);
+    }
+    .pick {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .state {
+      color: var(--g500);
+      font: 500 0.68rem/1 var(--mono);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      min-width: 4.5rem;
+      text-align: right;
+    }
+    .btn {
+      display: inline-grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border: 1px solid var(--g700);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--g100);
+      cursor: pointer;
+    }
+    .btn:hover, .card.on .btn {
+      border-color: color-mix(in srgb, var(--accent) 50%, var(--g700));
+      color: var(--accent);
+    }
+    .btn svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+    }
+    .preview {
+      margin-top: 22px;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #0e131c;
+    }
+    .preview-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: start;
+      gap: 12px;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .preview-head h3 {
+      margin: 0;
+      color: var(--accent);
+      font: 600 1.1rem/1 var(--sans);
+      letter-spacing: 0.04em;
+    }
+    .preview-head .sub { margin: 4px 0 0; color: var(--g300); font-size: 0.85rem; }
+    .tools { display: flex; gap: 6px; align-items: center; }
+    .phase {
+      color: #f0b429;
+      font: 500 0.72rem/1 var(--mono);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .panel {
+      height: 72px;
+      margin: 0 auto;
+      border: 1px dashed rgba(255,255,255,0.18);
+      border-radius: 12px;
+      background: rgba(255,255,255,0.03);
+      transition: width 180ms ease, margin 180ms ease;
+      display: grid;
+      place-items: center;
+      color: var(--g500);
+      font: 500 0.72rem/1 var(--mono);
+    }
+    .panel.narrow { width: min(420px, 100%); }
+    .panel.wide { width: 100%; }
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(16, 20, 28, 0.92);
+      backdrop-filter: blur(8px);
+    }
+    .switcher button {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--g700);
+      background: transparent;
+      color: var(--g100);
+      cursor: pointer;
+      font: 500 0.72rem/1 var(--mono);
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="note">POC · Full-width icon · <strong id="note-key">A</strong></p>
+    <p class="blurb">Kliknij wariant — ikona w mocku headera i stan narrow/wide. Strzałki też działają.</p>
+
+    <div class="grid" id="grid"></div>
+
+    <div class="preview">
+      <div class="preview-head">
+        <div>
+          <h3>PROJ-123</h3>
+          <p class="sub">Export history CSV</p>
+        </div>
+        <div style="text-align:right">
+          <div class="phase">WAITING · IMPLEMENT</div>
+          <div class="tools" style="justify-content:flex-end;margin-top:6px">
+            <button type="button" class="btn" id="live" aria-label="Toggle width"></button>
+          </div>
+        </div>
+      </div>
+      <div class="panel narrow" id="panel">DEFAULT · 1080</div>
+    </div>
+  </div>
+
+  <div class="switcher">
+    <button type="button" id="prev">←</button>
+    <button type="button" id="next">→</button>
+  </div>
+
+  <script>
+    const ICONS = {
+      A: {
+        title: "A · Theater bars",
+        blurb: "Klasyczny YT: wąski ekran z bokami ↔ pełny prostokąt.",
+        narrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="5.5" width="12" height="13" rx="2"/><path d="M3 8.5v7M21 8.5v7"/></svg>`,
+        wide: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/></svg>`,
+      },
+      B: {
+        title: "B · Arrows expand",
+        blurb: "Strzałki na zewnątrz / do środka — czytelne „rozwiń / zwiń”.",
+        narrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9H5v4M15 9h4v4M5 9l5 5M19 9l-5 5"/><rect x="8" y="7" width="8" height="10" rx="1.5" opacity=".35"/></svg>`,
+        wide: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4M8 5L4 9M16 5l4 4M8 19l-4-4M16 19l4-4"/></svg>`,
+      },
+      C: {
+        title: "C · Panel + wings",
+        blurb: "Centralny panel, skrzydła jako hint szerokości.",
+        narrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="7" y="6" width="10" height="12" rx="2"/><path d="M4 8v8M20 8v8" opacity=".55"/></svg>`,
+        wide: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 6v12M16 6v12" opacity=".35"/></svg>`,
+      },
+      D: {
+        title: "D · Split columns",
+        blurb: "3 kolumny ↔ 1 szeroka — bardziej „layout” niż player.",
+        narrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="5" height="14" rx="1.2"/><rect x="9.5" y="5" width="5" height="14" rx="1.2"/><rect x="16" y="5" width="5" height="14" rx="1.2"/></svg>`,
+        wide: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/></svg>`,
+      },
+      E: {
+        title: "E · Corner expand",
+        blurb: "Jak maximize w oknie: narożniki / kompaktowy kwadrat.",
+        narrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>`,
+        wide: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>`,
+      },
+      F: {
+        title: "F · Film strip",
+        blurb: "Klatka filmu: perforacje z boków ↔ czysta klatka.",
+        narrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M5 8.5h14M5 15.5h14M8 5v14M16 5v14" opacity=".45"/></svg>`,
+        wide: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M2.5 9h19M2.5 15h19" opacity=".35"/></svg>`,
+      },
+    };
+    const ORDER = Object.keys(ICONS);
+
+    let key = new URLSearchParams(location.search).get("variant")?.toUpperCase() || "A";
+    if (!ICONS[key]) key = "A";
+    let wide = false;
+
+    const grid = document.getElementById("grid");
+    const live = document.getElementById("live");
+    const panel = document.getElementById("panel");
+    const note = document.getElementById("note-key");
+
+    function setUrl() {
+      const url = new URL(location.href);
+      url.searchParams.set("variant", key);
+      history.replaceState(null, "", url);
+    }
+
+    function iconPair() {
+      const v = ICONS[key];
+      return wide ? v.wide : v.narrow;
+    }
+
+    function renderGrid() {
+      grid.innerHTML = ORDER.map((k) => {
+        const v = ICONS[k];
+        return `<button type="button" class="card${k === key ? " on" : ""}" data-pick="${k}">
+          <div class="meta"><h2>${v.title}</h2><p>${v.blurb}</p></div>
+          <div class="pick">
+            <span class="state">narrow</span>
+            <span class="btn" aria-hidden="true">${v.narrow}</span>
+            <span class="state">wide</span>
+            <span class="btn" aria-hidden="true">${v.wide}</span>
+          </div>
+        </button>`;
+      }).join("");
+    }
+
+    function renderLive() {
+      note.textContent = key;
+      live.innerHTML = iconPair();
+      live.classList.toggle("on", wide);
+      live.title = wide ? "Default width" : "Full width";
+      panel.className = `panel ${wide ? "wide" : "narrow"}`;
+      panel.textContent = wide ? "FULL WIDTH" : "DEFAULT · 1080";
+      setUrl();
+    }
+
+    function select(next) {
+      key = next;
+      renderGrid();
+      renderLive();
+    }
+
+    grid.addEventListener("click", (e) => {
+      const pick = e.target.closest("[data-pick]");
+      if (pick) select(pick.dataset.pick);
+    });
+    live.addEventListener("click", () => {
+      wide = !wide;
+      renderLive();
+    });
+    document.getElementById("prev").addEventListener("click", () => {
+      const i = ORDER.indexOf(key);
+      select(ORDER[(i - 1 + ORDER.length) % ORDER.length]);
+    });
+    document.getElementById("next").addEventListener("click", () => {
+      const i = ORDER.indexOf(key);
+      select(ORDER[(i + 1) % ORDER.length]);
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") document.getElementById("prev").click();
+      if (e.key === "ArrowRight") document.getElementById("next").click();
+      if (e.key === " " || e.key === "Enter") {
+        if (document.activeElement === live || e.target === document.body) {
+          e.preventDefault();
+          live.click();
+        }
+      }
+    });
+
+    renderGrid();
+    renderLive();
+  </script>
+</body>
+</html>

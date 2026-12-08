@@ -529,7 +529,7 @@ export function createState() {
         project: "proj-a",
         repository: "repo-a",
         worktree: "E:\\Work\\repo-a",
-        agent: "Copilot",
+        agent: "tester",
         jira_url: "https://example.com/browse/PROJ-123",
         pr: null,
         activity: { state: "waiting", since: now(), reason: "Needs input" },

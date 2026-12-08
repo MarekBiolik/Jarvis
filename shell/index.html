@@ -54,6 +54,14 @@
         </div>
       </div>
     </div>
+    <div id="chat-layout-tools" class="chat-layout-tools" hidden>
+      <div class="chat-layout-switch" role="group" aria-label="Chat layout">
+        <button type="button" class="chat-layout-btn" data-chat-layout="panel" aria-pressed="false">Panel</button>
+        <button type="button" class="chat-layout-btn" data-chat-layout="rail" aria-pressed="false">Top bar</button>
+      </div>
+      <button type="button" class="chat-focus-btn" data-chat-focus aria-pressed="false" title="Focus reading mode">Focus</button>
+      <div id="chat-shell-rail" class="chat-shell-rail" hidden></div>
+    </div>
     <nav class="modes" aria-label="Modes">
       <button type="button" class="mode on" data-mode="run" aria-pressed="true">Run</button>
       <button type="button" class="mode" data-mode="orbit" aria-pressed="false">Orbit</button>
