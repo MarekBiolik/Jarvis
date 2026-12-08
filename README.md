@@ -1,29 +1,38 @@
-﻿# Jarvis
+﻿# Jarvis shell
 
-Local second-brain board for Cursor skills, project rules and selected workspaces, plus a task manager backend for Jira-assigned work.
+Standalone UI product: Board, Chat, Sessions, Settings, and Orbit. Hosts plug in through a versioned HTTP/WS contract and serve the same `shell/dist` build — no front-end edits and no copying UI into the host repo.
 
-## Task manager (backend)
-
-Phase machine under [`manager/`](manager/): open → implement → verify → maintain. Tick/webhook without a model; sessions only when there is work. Jira/Bitbucket are mocks for now. See [`manager/README.md`](manager/README.md).
+## Quick start
 
 ```powershell
-cd manager
-npm test
-npm run mock:assign -- PROJ-1
-npm run serve    # http://127.0.0.1:5211 shell: Run | Orbit
+npm run build
+npm run demo -- --port 5212
 ```
 
-Pipeline chat reads the ledger (`GET /api/pipeline`). Fixtures are the default; optional live GitHub/Bitbucket Cloud and Jira Cloud/GitHub Issues via `repos.json` + env tokens. Simulation controls (or `/api/mock/...`) flip fixture CI and comments. Set `CURSOR_API_KEY` for live Cursor sessions.
+Open `http://127.0.0.1:5212`. Demo listens on loopback only, uses fictional fixtures, and does not call production services.
 
-## Second Brain board
+Use `npm run demo -- --port 5212 --writable` to preview the Board's host-declared
+controls. Cards keep the same width: the agent display has its own row, with
+the switch and PR gate below it and any other actions on a wrapping row.
 
-Interactive map inspired by Rubric-style “second brain” demos. Visual engine adapted from [Claude-Code-Second-Brain](https://github.com/AbdulDevHub/Claude-Code-Second-Brain) (MIT).
+Second local host (same build, different board payload):
 
 ```powershell
-cd board
-npm run setup   # once → %USERPROFILE%\.jarvis\sources.json
-npm run open    # scan settings → data.js, then open in the browser
-npm run build   # scan only
+npm run demo:second-host
+npm run contract:check -- --base http://127.0.0.1:5213
 ```
 
-The map shows **skills and rules only**. Each wedge is an **app/where** with its own color. Paths live in local settings (not the repo); the repo only has `sources.template.json` + demo. `board/data.js` is generated locally and git-ignored.
+## Layout
+
+| Path | Role |
+| --- | --- |
+| `shell/` | Static front (source). Build output: `shell/dist` + `shell-manifest.json` |
+| `contracts/` | Schemas, examples, `HOST.md`, changelog |
+| `demo/` | Contract demo host |
+| `tools/orbit/` | Offline `orbit-scan` CLI |
+
+Legacy task-manager backend is archived at tag `legacy-manager` and is not required to run the shell.
+
+## Contract
+
+See [`contracts/HOST.md`](contracts/HOST.md) and [`contracts/CHANGELOG.md`](contracts/CHANGELOG.md). Runtime config is `GET /shell-config.json` (`contractVersion: 1`).
