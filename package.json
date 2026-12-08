@@ -21,7 +21,8 @@
     "poc:card-actions": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/card-actions.html?variant=A (demo must be running)')\"",
     "poc:watch-remove": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/watch-remove.html?variant=A (demo must be running)')\"",
     "poc:agent-switch": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/agent-switch.html?variant=A (demo must be running)')\"",
-    "poc:chat-composer": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/chat-composer.html?variant=E (demo must be running)')\""
+    "poc:chat-composer": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/chat-composer.html?variant=E (demo must be running)')\"",
+    "poc:chat-wide-icon": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/chat-wide-icon.html?variant=A (demo must be running)')\""
   },
   "devDependencies": {
     "@fontsource/orbitron": "^5.3.1",

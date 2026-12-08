@@ -1,12 +1,43 @@
 import { Idiomorph } from "./vendor/idiomorph.esm.js";
 import { escapeHtml, renderMarkdown } from "./lib/chat-markdown.js";
 import {
+  cardChromeHtml,
   composerNew,
   composerTabs,
   composerTier,
   lanesHeader,
   lanesThread,
 } from "./lib/chat-lanes.js";
+
+const CHAT_LAYOUT_KEY = "jarvis.chatLayout";
+const CHAT_FOCUS_KEY = "jarvis.chatFocus";
+const CHAT_WIDE_KEY = "jarvis.chatWide";
+const CHAT_LAYOUTS = new Set(["panel", "rail"]);
+
+function readChatLayout() {
+  try {
+    const value = localStorage.getItem(CHAT_LAYOUT_KEY);
+    return CHAT_LAYOUTS.has(value) ? value : "panel";
+  } catch {
+    return "panel";
+  }
+}
+
+function readChatFocus() {
+  try {
+    return localStorage.getItem(CHAT_FOCUS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function readChatWide() {
+  try {
+    return localStorage.getItem(CHAT_WIDE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 import {
   computeStickToBottom,
   countPasteLines,
@@ -48,6 +79,9 @@ const ui = {
   /** Field values keyed by requestId — survives decision card re-renders. */
   decisionDrafts: {},
   historyOpen: false,
+  chatLayout: readChatLayout(),
+  chatFocus: readChatFocus(),
+  chatWide: readChatWide(),
 };
 
 function statusLabel(model) {
@@ -254,6 +288,16 @@ function pasteChipsHtml() {
   </div>`;
 }
 
+function composerHasOutbound(draft = ui.draft) {
+  return Boolean(String(draft ?? "").trim() || ui.pasteChips.length);
+}
+
+function syncSendReady(root = document.getElementById("view-chat"), draft = ui.draft) {
+  const send = root?.querySelector(".chat-form-actions > button[type='submit']");
+  if (!send) return;
+  send.classList.toggle("ready", composerHasOutbound(draft));
+}
+
 /** Pure: keep typed draft across re-renders. */
 export function mergeComposerDraft(previousDraft, textareaValue) {
   if (textareaValue == null) return previousDraft;
@@ -441,7 +485,7 @@ export function renderChat(model) {
     ? `<p class="chat-live" aria-live="polite">Agent is responding…</p>`
     : "";
 
-  const header = lanesHeader({
+  const chromeCtx = {
     model,
     taskLabel,
     title,
@@ -451,15 +495,21 @@ export function renderChat(model) {
     deferred,
     conn,
     historyOpen: ui.historyOpen,
-  });
+    chatWide: ui.chatWide,
+    layout: ui.chatLayout,
+  };
+  const header = lanesHeader(chromeCtx);
+  syncShellChatLayout(chromeCtx);
   const html = `
-    <div class="chat chat-layout-column chat-style-lanes chat-bubble-solid">
+    <div class="chat chat-layout-column chat-style-lanes chat-bubble-solid chat-layout-${ui.chatLayout}${ui.chatFocus ? " chat-focus-on" : ""}${ui.chatWide ? " chat-wide-on" : ""}">
       <section class="chat-panel">
         ${header}
-        <div class="thread" id="chat-thread" tabindex="0">${older}<div class="thread-messages">${threadBody}</div></div>
-        ${responding}
-        ${decisions ? `<div class="chat-decide">${decisions}</div>` : ""}
-        ${recovery}
+        <div class="chat-mid">
+          <div class="thread" id="chat-thread" tabindex="0">${older}<div class="thread-messages">${threadBody}</div></div>
+          ${responding}
+          ${decisions ? `<div class="chat-decide">${decisions}</div>` : ""}
+          ${recovery}
+        </div>
         <form class="chat-form" data-chat-form>
           ${pasteChipsHtml()}
           <div class="chat-form-row">
@@ -471,7 +521,7 @@ export function renderChat(model) {
               </div>
             </div>
             <div class="chat-form-actions">
-              <button type="submit" ${canSend ? "" : "disabled"}>Send</button>
+              <button type="submit" class="${composerHasOutbound() ? "ready" : ""}" ${canSend ? "" : "disabled"}>Send</button>
               ${composerNew(model)}
             </div>
           </div>
@@ -485,7 +535,7 @@ export function renderChat(model) {
   // Composer / history state are authoritative over any preserved morph value.
   const area = root.querySelector("textarea[name='text']");
   if (area) area.value = ui.draft;
-  syncHistoryDom(root);
+  syncHistoryDom();
 
   if (ui.focusDecisionId) {
     const card = root.querySelector(
@@ -531,14 +581,97 @@ export function clearDecisionError() {
   ui.decisionError = null;
 }
 
-function syncHistoryDom(root = document.getElementById("view-chat")) {
-  const wrap = root?.querySelector(".msg-history");
-  if (!wrap) return;
-  const menu = wrap.querySelector(".msg-history-menu");
-  const toggle = wrap.querySelector("[data-chat-history-toggle]");
-  wrap.classList.toggle("open", ui.historyOpen);
-  if (menu) menu.hidden = !ui.historyOpen;
-  toggle?.setAttribute("aria-expanded", ui.historyOpen ? "true" : "false");
+function syncHistoryDom(root) {
+  const roots = root
+    ? [root]
+    : [document.getElementById("view-chat"), document.getElementById("chat-shell-rail")];
+  for (const scope of roots) {
+    const wrap = scope?.querySelector(".msg-history");
+    if (!wrap) continue;
+    const menu = wrap.querySelector(".msg-history-menu");
+    const toggle = wrap.querySelector("[data-chat-history-toggle]");
+    wrap.classList.toggle("open", ui.historyOpen);
+    if (menu) menu.hidden = !ui.historyOpen;
+    toggle?.setAttribute("aria-expanded", ui.historyOpen ? "true" : "false");
+  }
+}
+
+function normalizeChatLayout(value) {
+  return CHAT_LAYOUTS.has(value) ? value : "panel";
+}
+
+function syncShellChatLayout(ctx) {
+  const tools = document.getElementById("chat-layout-tools");
+  const rail = document.getElementById("chat-shell-rail");
+  const focusBtn = tools?.querySelector("[data-chat-focus]");
+  const layout = normalizeChatLayout(ui.chatLayout);
+  ui.chatLayout = layout;
+  document.body.classList.toggle("chat-layout-panel", layout === "panel");
+  document.body.classList.toggle("chat-layout-rail", layout === "rail");
+  document.body.classList.toggle("chat-layout-focus", ui.chatFocus);
+  document.body.classList.toggle("chat-layout-wide", ui.chatWide);
+  if (tools) tools.hidden = false;
+  tools?.querySelectorAll("[data-chat-layout]").forEach((btn) => {
+    const on = btn.dataset.chatLayout === layout;
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
+  if (focusBtn) {
+    focusBtn.classList.toggle("on", ui.chatFocus);
+    focusBtn.setAttribute("aria-pressed", String(ui.chatFocus));
+  }
+  if (!rail) return;
+  if (layout === "rail" && ctx?.model) {
+    rail.hidden = false;
+    rail.innerHTML = cardChromeHtml(ctx, { compact: true });
+    syncHistoryDom(rail);
+  } else {
+    rail.hidden = true;
+    rail.innerHTML = "";
+  }
+}
+
+export function setChatLayout(layout) {
+  layout = normalizeChatLayout(layout);
+  if (layout === ui.chatLayout) return ui.chatLayout;
+  ui.chatLayout = layout;
+  try {
+    localStorage.setItem(CHAT_LAYOUT_KEY, layout);
+  } catch {
+    /* ignore quota / private mode */
+  }
+  return ui.chatLayout;
+}
+
+export function setChatFocus(on) {
+  ui.chatFocus = Boolean(on);
+  try {
+    localStorage.setItem(CHAT_FOCUS_KEY, ui.chatFocus ? "1" : "0");
+  } catch {
+    /* ignore quota / private mode */
+  }
+  return ui.chatFocus;
+}
+
+export function setChatWide(on) {
+  ui.chatWide = Boolean(on);
+  try {
+    localStorage.setItem(CHAT_WIDE_KEY, ui.chatWide ? "1" : "0");
+  } catch {
+    /* ignore quota / private mode */
+  }
+  return ui.chatWide;
+}
+
+export function clearShellChatLayout() {
+  document.body.classList.remove("chat-layout-panel", "chat-layout-rail", "chat-layout-focus", "chat-layout-wide");
+  const tools = document.getElementById("chat-layout-tools");
+  const rail = document.getElementById("chat-shell-rail");
+  if (tools) tools.hidden = true;
+  if (rail) {
+    rail.hidden = true;
+    rail.innerHTML = "";
+  }
 }
 
 export function bindChatView(root, handlers) {
@@ -551,7 +684,10 @@ export function bindChatView(root, handlers) {
   }, true);
 
   el.addEventListener("input", (event) => {
-    if (event.target?.name === "text") ui.draft = event.target.value;
+    if (event.target?.name === "text") {
+      ui.draft = event.target.value;
+      syncSendReady(el, event.target.value);
+    }
     const card = event.target.closest?.(".chat-decide-card");
     if (card?.dataset.requestId && event.target.name) {
       captureDecisionDrafts();
@@ -559,10 +695,6 @@ export function bindChatView(root, handlers) {
   });
   el.addEventListener("change", (event) => {
     if (event.target.closest?.(".chat-decide-card")) captureDecisionDrafts();
-    if (event.target.matches?.("[data-chat-tier]")) {
-      ui.createTier = event.target.value;
-      void handlers.setTier?.(event.target.value);
-    }
   });
 
   el.addEventListener("paste", (event) => {
@@ -580,7 +712,7 @@ export function bindChatView(root, handlers) {
 
   function setHistoryOpen(open) {
     ui.historyOpen = Boolean(open);
-    syncHistoryDom(el);
+    syncHistoryDom();
   }
 
   el.addEventListener("keydown", (event) => {
@@ -625,12 +757,36 @@ export function bindChatView(root, handlers) {
   });
 
   document.addEventListener("pointerdown", (event) => {
-    if (!ui.historyOpen) return;
-    if (event.target.closest?.(".msg-history")) return;
-    setHistoryOpen(false);
+    if (ui.historyOpen && !event.target.closest?.(".msg-history")) {
+      setHistoryOpen(false);
+    }
+    const openTier = el.querySelector(".chat-composer-tier-pick[open]");
+    if (openTier && !event.target.closest?.(".chat-composer-tier-pick")) {
+      openTier.removeAttribute("open");
+    }
   }, true);
 
-  el.addEventListener("click", async (event) => {
+  async function onChatClick(event) {
+    const layoutBtn = event.target.closest("[data-chat-layout]");
+    if (layoutBtn) {
+      event.preventDefault();
+      setChatLayout(layoutBtn.dataset.chatLayout);
+      handlers.rerender?.();
+      return;
+    }
+    if (event.target.closest("[data-chat-wide]")) {
+      event.preventDefault();
+      setChatWide(!ui.chatWide);
+      handlers.rerender?.();
+      return;
+    }
+    if (event.target.closest("[data-chat-focus]")) {
+      event.preventDefault();
+      setChatFocus(!ui.chatFocus);
+      handlers.rerender?.();
+      return;
+    }
+
     const copyBtn = event.target.closest("[data-md-copy]");
     if (copyBtn) {
       const wrap = copyBtn.closest(".md-code-wrap, .md-code-fold");
@@ -651,6 +807,17 @@ export function bindChatView(root, handlers) {
       event.preventDefault();
       event.stopPropagation();
       setHistoryOpen(!ui.historyOpen);
+      return;
+    }
+
+    const tierBtn = event.target.closest("[data-chat-tier]");
+    if (tierBtn) {
+      event.preventDefault();
+      const tier = tierBtn.dataset.chatTier;
+      if (!tier || tierBtn.disabled) return;
+      ui.createTier = tier;
+      tierBtn.closest("details")?.removeAttribute("open");
+      void handlers.setTier?.(tier);
       return;
     }
 
@@ -824,5 +991,8 @@ export function bindChatView(root, handlers) {
         await handlers.simulation?.(command);
       }
     }
-  });
+  }
+
+  el.addEventListener("click", onChatClick);
+  document.getElementById("chat-layout-tools")?.addEventListener("click", onChatClick);
 }

@@ -156,6 +156,19 @@ function applyChrome() {
     btnSys?.classList.remove("on");
   }
 
+  const chatTools = document.getElementById("chat-layout-tools");
+  if (chatTools) {
+    chatTools.hidden = !onPipeline;
+    if (!onPipeline) {
+      document.body.classList.remove("chat-layout-panel", "chat-layout-rail", "chat-layout-focus", "chat-layout-wide");
+      const rail = document.getElementById("chat-shell-rail");
+      if (rail) {
+        rail.hidden = true;
+        rail.innerHTML = "";
+      }
+    }
+  }
+
   emitChrome();
 
   if (state.booting) {
