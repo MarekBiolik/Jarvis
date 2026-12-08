@@ -1,0 +1,42 @@
+{
+  "generatedAt": "2026-12-05T12:00:00.000Z",
+  "nodes": [
+    { "id": "core", "label": "Jarvis", "type": "core" },
+    {
+      "id": "skill:home/direct/example",
+      "label": "example",
+      "type": "skill",
+      "path": "/tmp/example-skills/example/SKILL.md",
+      "file": "/tmp/example-skills/example/SKILL.md",
+      "desc": "Fictional global skill",
+      "body": "---\ndescription: Fictional global skill\n---\n# example\n\nDemo body.\n",
+      "size": 72,
+      "color": "#59CEF8",
+      "mtime": 1745150400000
+    },
+    {
+      "id": "project-proj-a",
+      "label": "Project A",
+      "type": "project",
+      "path": "/tmp/example-projects/proj-a",
+      "color": "#34d048"
+    },
+    {
+      "id": "skill:proj-a/github/example",
+      "label": "example",
+      "type": "skill",
+      "path": "/tmp/example-projects/proj-a/.github/skills/example/SKILL.md",
+      "file": "/tmp/example-projects/proj-a/.github/skills/example/SKILL.md",
+      "desc": "Fictional project skill",
+      "body": "# example\n\nProject-local body.\n",
+      "project": "Project A",
+      "size": 40,
+      "mtime": 1745236800000
+    }
+  ],
+  "edges": [
+    { "from": "core", "to": "skill:home/direct/example" },
+    { "from": "core", "to": "project-proj-a" },
+    { "from": "project-proj-a", "to": "skill:proj-a/github/example" }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "type": "ready",
+  "sessionId": "session-a",
+  "historyTruncated": true,
+  "historyCursor": "older"
+}

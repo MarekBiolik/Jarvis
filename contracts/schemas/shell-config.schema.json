@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/shell-config.schema.json",
+  "title": "Jarvis shell host config",
+  "description": "Served at /shell-config.json on the same origin as shell/dist.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion"],
+  "properties": {
+    "contractVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Must match shell SUPPORTED_CONTRACT_VERSION."
+    },
+    "readOnly": {
+      "type": "boolean",
+      "default": false,
+      "description": "Preview host: no board actions or chat writes."
+    },
+    "allowSettingsWrite": {
+      "type": "boolean",
+      "default": false,
+      "description": "When false, settings UI is view-only."
+    },
+    "writeIntent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "default": "X-Board-Intent"
+        },
+        "value": {
+          "type": "string",
+          "default": "1"
+        }
+      },
+      "required": ["name", "value"]
+    },
+    "chatWriteIntent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "value": { "type": "string" }
+      },
+      "required": ["name", "value"]
+    },
+    "features": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "board": { "type": "boolean", "default": false },
+        "chat": { "type": "boolean", "default": false },
+        "sessions": { "type": "boolean", "default": false },
+        "settings": { "type": "boolean", "default": false },
+        "orbit": { "type": "boolean", "default": false },
+        "automation": { "type": "boolean", "default": false },
+        "previewInMine": { "type": "boolean", "default": false }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Relative URLs from the shell origin.",
+      "properties": {
+        "board": { "type": "string", "default": "/api/board" },
+        "boardAction": {
+          "type": "string",
+          "default": "/api/board/cards/:cardKey/actions/:actionId"
+        },
+        "noticeAction": {
+          "type": "string",
+          "default": "/api/board/notices/:noticeId/actions/:actionId"
+        },
+        "boardFormAction": {
+          "type": "string",
+          "default": "/api/board/actions/:actionId"
+        },
+        "target": { "type": "string", "default": "/api/chat/target" },
+        "history": { "type": "string", "default": "/api/chat/history" },
+        "create": { "type": "string", "default": "/api/chat/session/create" },
+        "resume": { "type": "string", "default": "/api/chat/session/resume" },
+        "ws": { "type": "string", "default": "/api/chat/session-ws" },
+        "legacyWs": { "type": "string", "default": "/api/chat/ws" },
+        "recovery": { "type": "string", "default": "/api/chat/recovery-answer" }
+      }
+    }
+  }
+}

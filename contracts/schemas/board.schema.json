@@ -1,0 +1,272 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/board.schema.json",
+  "title": "Jarvis board document",
+  "description": "Success body for GET /api/board.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["columns", "cards", "generatedAt"],
+  "properties": {
+    "columns": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/column" }
+    },
+    "cards": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/card" }
+    },
+    "generatedAt": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "Server generation timestamp (ISO 8601)."
+    },
+    "notices": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/notice" },
+      "description": "Optional host messages above the board. Omitted or empty when none."
+    },
+    "boardActions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/boardAction" },
+      "description": "Optional board-level actions (forms). POST /api/board/actions/:actionId."
+    }
+  },
+  "$defs": {
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Mine column id (open, implement, verification, pr-maintain, merged) or watch id (analysis, review)."
+        },
+        "label": { "type": "string" }
+      }
+    },
+    "cardAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "enabled": { "type": "boolean", "default": true },
+        "reason": { "type": ["string", "null"] },
+        "kind": {
+          "type": "string",
+          "enum": ["button", "toggle"],
+          "description": "toggle uses the card switch chrome; button is a labeled control. pause is an ordinary toggle."
+        },
+        "state": {
+          "type": "boolean",
+          "description": "For kind=toggle: true = on/active, false = off/paused. Exact host-declared state for the opaque key; not derived from HOLD or label text."
+        },
+        "confirm": {
+          "type": "string",
+          "description": "When set, UI asks for confirmation before POST."
+        },
+        "flow": {
+          "type": "string",
+          "const": "preview",
+          "description": "POST { stage: preview } then { stage: execute, token } after user confirms."
+        },
+        "holdNext": {
+          "type": "boolean",
+          "description": "Legacy pause display hint; prefer kind=toggle + state."
+        },
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/field" },
+          "description": "Optional form fields (same model as boardActions). Used e.g. for Watch rerun prompts."
+        },
+        "requiresRequestId": {
+          "type": "boolean",
+          "description": "When true, POST body includes requestId (1–128 ASCII letters, digits, _ or -). Same id for identical retry; new id after an edit."
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "type"],
+      "properties": {
+        "name": { "type": "string" },
+        "label": { "type": "string" },
+        "type": { "type": "string", "enum": ["text", "select", "textarea"] },
+        "required": { "type": "boolean", "default": false },
+        "value": {
+          "type": "string",
+          "description": "Optional initial value (e.g. Watch custom prompt)."
+        },
+        "when": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Show and require this field only when sibling values match (e.g. {\"kind\":\"url\"})."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "boardAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "enabled": { "type": "boolean", "default": true },
+        "reason": { "type": ["string", "null"] },
+        "kind": { "type": "string", "enum": ["button", "toggle"] },
+        "confirm": { "type": "string" },
+        "column": {
+          "type": "string",
+          "description": "When set to a Watch column id (analysis|review), the shell mounts Add/Another in that column."
+        },
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/field" }
+        },
+        "requiresRequestId": {
+          "type": "boolean",
+          "description": "When true, POST body includes requestId (1–128 ASCII letters, digits, _ or -)."
+        }
+      }
+    },
+    "prGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "status"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["ready", "merge"],
+          "description": "READY or MERGE gate; host-authored, not derived from phase or PR URL."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pass", "fail", "unknown"],
+          "description": "Host verdict. stale or missing must never look current and passing."
+        },
+        "reasons": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "checkedAt": { "type": ["string", "null"], "format": "date-time" },
+        "stale": {
+          "type": "boolean",
+          "description": "When true, treat as not current (never show as passing)."
+        }
+      }
+    },
+    "notice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "level", "message"],
+      "properties": {
+        "id": { "type": "string" },
+        "level": { "type": "string", "enum": ["info", "warning", "error"] },
+        "message": { "type": "string" },
+        "actions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/cardAction" }
+        }
+      }
+    },
+    "activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "description": "idle | waiting | working | error (host-defined subset)."
+        },
+        "since": { "type": ["string", "null"], "format": "date-time" },
+        "reason": { "type": ["string", "null"] }
+      }
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "task", "phase"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque stable id (e.g. board/PROJ-123/api). Passed to chat as key=; never parse."
+        },
+        "task": {
+          "type": "string",
+          "description": "Parent ticket id for display (e.g. PROJ-123)."
+        },
+        "title": { "type": "string" },
+        "subtask": { "type": "string" },
+        "phase": {
+          "type": "string",
+          "description": "open | implement | verification | pr-maintain | merged | analysis | review."
+        },
+        "project": { "type": "string" },
+        "repository": { "type": "string" },
+        "jira_url": { "type": ["string", "null"], "format": "uri" },
+        "pr": { "type": ["string", "null"], "format": "uri" },
+        "prState": {
+          "type": "string",
+          "description": "Optional host label for the PR (e.g. OPEN). Display only."
+        },
+        "prGate": { "$ref": "#/$defs/prGate" },
+        "chatUrl": {
+          "type": "string",
+          "description": "Optional same-origin local path for conversation handoff (e.g. /chat?key=...). Never an external URL."
+        },
+        "sessionHealth": {
+          "type": "string",
+          "enum": ["offline", "unknown"],
+          "description": "Optional host hint. Do not invent offline from missing fields."
+        },
+        "activity": { "$ref": "#/$defs/activity" },
+        "hold": { "type": ["object", "null"] },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "provider": { "type": "string" },
+              "ended": { "type": "boolean" }
+            }
+          }
+        },
+        "kind": { "type": ["string", "null"] },
+        "auto_dispatch": { "type": ["boolean", "null"] },
+        "assigned": {
+          "type": ["boolean", "null"],
+          "description": "true = confirmed Mine; false = confirmed not assigned; null = unchecked (Preview lane)."
+        },
+        "retained": {
+          "type": "boolean",
+          "default": false,
+          "description": "Kept locally without current assignment; does not imply assigned true. Distinct from unverified (assigned null)."
+        },
+        "task_subtask_count": { "type": "integer", "minimum": 1 },
+        "updatedAt": { "type": ["string", "null"], "format": "date-time" },
+        "demo": { "type": "boolean" },
+        "actions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/cardAction" },
+          "description": "Omitted or empty on read-only / preview cards. Watch cards may include host-authorized actions without becoming Mine. Shell does not interpret action ids."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "skills": [
+    {
+      "id": "brain",
+      "label": "brain",
+      "path": "/tmp/example-skills/brain",
+      "color": "#59CEF8"
+    }
+  ],
+  "projects": [
+    {
+      "id": "proj-a",
+      "label": "Project A",
+      "path": "/tmp/example-projects/proj-a",
+      "color": "#34d048"
+    }
+  ],
+  "projectsReadOnly": false
+}

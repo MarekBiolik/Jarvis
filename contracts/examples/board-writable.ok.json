@@ -1,0 +1,294 @@
+{
+  "columns": [
+    { "id": "open", "label": "OPEN" },
+    { "id": "implement", "label": "IMPLEMENT" },
+    { "id": "verification", "label": "VERIFY" },
+    { "id": "pr-maintain", "label": "MAINTAIN" },
+    { "id": "merged", "label": "MERGED" },
+    { "id": "analysis", "label": "ANALYSIS" },
+    { "id": "review", "label": "REVIEW" }
+  ],
+  "generatedAt": "2025-04-21T12:00:00.000Z",
+  "notices": [
+    {
+      "id": "tracker-lag",
+      "level": "warning",
+      "message": "Tracker lag on proj-a — refresh when ready.",
+      "actions": [{ "id": "ack", "label": "Ack", "kind": "button" }]
+    },
+    {
+      "id": "intake-paused",
+      "level": "error",
+      "message": "Intake scan paused after failure · last 2025-04-21T11:40:00Z · next queued when resumed.",
+      "actions": [
+        {
+          "id": "resume-scan",
+          "label": "Resume scan",
+          "kind": "button",
+          "enabled": true,
+          "reason": null
+        }
+      ]
+    }
+  ],
+  "boardActions": [
+    {
+      "id": "add-analysis",
+      "label": "Add analysis",
+      "kind": "button",
+      "column": "analysis",
+      "requiresRequestId": true,
+      "fields": [
+        {
+          "name": "kind",
+          "label": "Input",
+          "type": "select",
+          "required": true,
+          "options": [
+            { "id": "url", "label": "URL" },
+            { "id": "jira", "label": "Jira #" }
+          ]
+        },
+        { "name": "url", "label": "URL", "type": "text", "required": true, "when": { "kind": "url" } },
+        { "name": "jira", "label": "Jira number", "type": "text", "required": true, "when": { "kind": "jira" } },
+        { "name": "prompt", "label": "Extra prompt", "type": "textarea" }
+      ]
+    },
+    {
+      "id": "add-review",
+      "label": "Add review",
+      "kind": "button",
+      "column": "review",
+      "requiresRequestId": true,
+      "fields": [
+        {
+          "name": "kind",
+          "label": "Input",
+          "type": "select",
+          "required": true,
+          "options": [
+            { "id": "url", "label": "URL" },
+            { "id": "pr", "label": "Repo + PR #" }
+          ]
+        },
+        { "name": "url", "label": "URL", "type": "text", "required": true, "when": { "kind": "url" } },
+        { "name": "repo", "label": "Repo", "type": "text", "required": true, "when": { "kind": "pr" } },
+        { "name": "pr", "label": "PR #", "type": "text", "required": true, "when": { "kind": "pr" } },
+        { "name": "prompt", "label": "Extra prompt", "type": "textarea" }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "key": "board/PROJ-123/api",
+      "task": "PROJ-123",
+      "title": "Export history CSV",
+      "subtask": "api",
+      "phase": "implement",
+      "project": "proj-a",
+      "repository": "repo-a",
+      "jira_url": "https://example.com/browse/PROJ-123",
+      "pr": "https://example.com/repo-a/pull/17",
+      "prState": "OPEN",
+      "prGate": {
+        "kind": "ready",
+        "status": "pass",
+        "reasons": ["Required checks passed"],
+        "checkedAt": "2025-04-21T12:00:00Z",
+        "stale": false
+      },
+      "chatUrl": "/chat?key=board%2FPROJ-123%2Fapi",
+      "activity": {
+        "state": "waiting",
+        "since": "2025-04-21T11:55:00.000Z",
+        "reason": "Needs input"
+      },
+      "sessions": [{ "id": "session-a", "provider": "sdk" }],
+      "kind": "other",
+      "assigned": true,
+      "retained": false,
+      "task_subtask_count": 2,
+      "actions": [
+        {
+          "id": "pause",
+          "label": "Pause",
+          "kind": "toggle",
+          "state": true,
+          "enabled": true
+        },
+        {
+          "id": "hold",
+          "label": "Hold",
+          "kind": "button",
+          "confirm": "Hold further work on PROJ-123?",
+          "enabled": true
+        },
+        {
+          "id": "ship",
+          "label": "Ship",
+          "kind": "button",
+          "flow": "preview",
+          "enabled": true
+        }
+      ],
+      "updatedAt": "2025-04-21T11:55:00.000Z"
+    },
+    {
+      "key": "board/PROJ-123/docs",
+      "task": "PROJ-123",
+      "title": "Export history CSV",
+      "subtask": "docs",
+      "phase": "verification",
+      "project": "proj-a",
+      "repository": "repo-a",
+      "jira_url": "https://example.com/browse/PROJ-123",
+      "pr": "https://example.com/repo-a/pull/18",
+      "prState": "OPEN",
+      "prGate": {
+        "kind": "merge",
+        "status": "fail",
+        "reasons": ["Review required"],
+        "checkedAt": "2025-04-21T11:50:00Z",
+        "stale": false
+      },
+      "chatUrl": "/chat?key=board%2FPROJ-123%2Fdocs",
+      "activity": {
+        "state": "idle",
+        "since": "2025-04-21T11:50:00.000Z",
+        "reason": null
+      },
+      "sessions": [{ "id": "session-b", "provider": "sdk" }],
+      "kind": "other",
+      "assigned": true,
+      "retained": false,
+      "task_subtask_count": 2,
+      "actions": [
+        {
+          "id": "pause",
+          "label": "Pause",
+          "kind": "toggle",
+          "state": false,
+          "enabled": true
+        }
+      ],
+      "updatedAt": "2025-04-21T11:50:00.000Z"
+    },
+    {
+      "key": "board/PROJ-200/retained",
+      "task": "PROJ-200",
+      "title": "Kept without current assignment",
+      "subtask": "default",
+      "phase": "pr-maintain",
+      "project": "proj-a",
+      "repository": "repo-a",
+      "jira_url": "https://example.com/browse/PROJ-200",
+      "pr": "https://example.com/repo-a/pull/3",
+      "prState": "OPEN",
+      "prGate": {
+        "kind": "ready",
+        "status": "pass",
+        "reasons": ["Previously green"],
+        "checkedAt": "2025-04-20T09:00:00Z",
+        "stale": true
+      },
+      "activity": { "state": "idle", "since": "2025-04-21T10:00:00.000Z" },
+      "sessions": [{ "id": "session-retained", "provider": "sdk", "ended": true }],
+      "kind": "other",
+      "assigned": false,
+      "retained": true,
+      "task_subtask_count": 1,
+      "actions": [
+        {
+          "id": "pause",
+          "label": "Pause",
+          "kind": "toggle",
+          "state": true,
+          "enabled": true
+        }
+      ],
+      "updatedAt": "2025-04-21T10:00:00.000Z"
+    },
+    {
+      "key": "board/PROJ-300/watch",
+      "task": "PROJ-300",
+      "title": "Watch candidate",
+      "subtask": "default",
+      "phase": "analysis",
+      "project": "proj-a",
+      "repository": "repo-a",
+      "jira_url": "https://example.com/browse/PROJ-300",
+      "pr": null,
+      "activity": {
+        "state": "waiting",
+        "since": "2025-04-21T11:00:00.000Z",
+        "reason": "Awaiting watch prompt"
+      },
+      "sessionHealth": "unknown",
+      "sessions": [],
+      "kind": "other",
+      "assigned": false,
+      "retained": false,
+      "task_subtask_count": 1,
+      "actions": [
+        {
+          "id": "rerun",
+          "label": "Rerun",
+          "kind": "button",
+          "enabled": true,
+          "requiresRequestId": true,
+          "fields": [
+            {
+              "name": "prompt",
+              "label": "Custom prompt",
+              "type": "textarea",
+              "required": true,
+              "value": "Summarize PROJ-300 risks for repo-a"
+            }
+          ]
+        },
+        {
+          "id": "remove-watch",
+          "label": "Remove",
+          "kind": "button",
+          "confirm": "Remove PROJ-300 from Watch?",
+          "enabled": true
+        }
+      ],
+      "updatedAt": "2025-04-21T11:00:00.000Z"
+    },
+    {
+      "key": "board/PROJ-400/unverified",
+      "task": "PROJ-400",
+      "title": "Assignment not checked",
+      "subtask": "api",
+      "phase": "open",
+      "project": "proj-a",
+      "repository": "repo-a",
+      "jira_url": "https://example.com/browse/PROJ-400",
+      "pr": "https://example.com/repo-a/pull/9",
+      "prGate": {
+        "kind": "ready",
+        "status": "unknown",
+        "reasons": ["Checks not reported"],
+        "checkedAt": null,
+        "stale": false
+      },
+      "activity": { "state": "idle", "since": "2025-04-21T09:00:00.000Z" },
+      "sessions": [],
+      "kind": "other",
+      "assigned": null,
+      "retained": false,
+      "task_subtask_count": 1,
+      "actions": [
+        {
+          "id": "pause",
+          "label": "Pause",
+          "kind": "toggle",
+          "state": true,
+          "enabled": true
+        }
+      ],
+      "updatedAt": "2025-04-21T09:00:00.000Z"
+    }
+  ]
+}

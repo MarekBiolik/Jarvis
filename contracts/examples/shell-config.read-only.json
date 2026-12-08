@@ -1,0 +1,25 @@
+{
+  "contractVersion": 1,
+  "readOnly": true,
+  "allowSettingsWrite": false,
+  "writeIntent": {
+    "name": "X-Board-Intent",
+    "value": "1"
+  },
+  "features": {
+    "board": true,
+    "chat": true,
+    "sessions": true,
+    "settings": true,
+    "orbit": false
+  },
+  "paths": {
+    "board": "/api/board",
+    "boardAction": "/api/board/cards/:cardKey/actions/:actionId",
+    "target": "/api/chat/target",
+    "history": "/api/chat/history",
+    "create": "/api/chat/session/create",
+    "resume": "/api/chat/session/resume",
+    "ws": "/api/chat/session-ws"
+  }
+}

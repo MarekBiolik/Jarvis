@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/chat-event-envelope.schema.json",
+  "title": "Jarvis chat events and WebSocket frames",
+  "description": "Raw SDK events plus session-ws JSON frames. event.id identifies the event, not a transcript bubble.",
+  "$defs": {
+    "sdkEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "data"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": {
+          "type": "string",
+          "description": "e.g. user.message, assistant.message, assistant.message_delta, tool.execution_start, tool.execution_complete."
+        },
+        "data": {
+          "type": "object",
+          "description": "Type-specific payload; keep host-specific fields here.",
+          "additionalProperties": true
+        },
+        "agentId": {
+          "type": "string",
+          "description": "Optional sub-agent; absent means main agent."
+        }
+      }
+    },
+    "permissionItem": {
+      "type": "object",
+      "required": ["requestId", "request"],
+      "properties": {
+        "requestId": { "type": "string" },
+        "request": {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string" },
+            "intention": { "type": "string" },
+            "fullCommandText": { "type": "string" },
+            "fileName": { "type": "string" },
+            "url": { "type": "string" },
+            "diff": { "type": "string" }
+          },
+          "additionalProperties": true
+        }
+      }
+    },
+    "userInputItem": {
+      "type": "object",
+      "required": ["requestId", "request"],
+      "properties": {
+        "requestId": { "type": "string" },
+        "request": {
+          "type": "object",
+          "properties": {
+            "question": { "type": "string" },
+            "choices": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "allowFreeform": { "type": "boolean" }
+          },
+          "additionalProperties": true
+        }
+      }
+    },
+    "elicitationItem": {
+      "type": "object",
+      "required": ["requestId", "request"],
+      "properties": {
+        "requestId": { "type": "string" },
+        "request": {
+          "type": "object",
+          "properties": {
+            "message": { "type": "string" },
+            "requestedSchema": { "type": "object", "additionalProperties": true }
+          },
+          "additionalProperties": true
+        }
+      }
+    },
+    "planItem": {
+      "type": "object",
+      "required": ["requestId", "request"],
+      "properties": {
+        "requestId": { "type": "string" },
+        "request": {
+          "type": "object",
+          "properties": {
+            "summary": { "type": "string" },
+            "planContent": { "type": "string" },
+            "actions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string" },
+                  "label": { "type": "string" }
+                }
+              }
+            },
+            "recommendedAction": { "type": "string" }
+          },
+          "additionalProperties": true
+        }
+      }
+    },
+    "snapshotBody": {
+      "type": "object",
+      "properties": {
+        "busy": { "type": "boolean" },
+        "permissions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/permissionItem" }
+        },
+        "userInput": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/userInputItem" }
+        },
+        "elicitation": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/elicitationItem" }
+        },
+        "plans": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/planItem" }
+        },
+        "plan": {
+          "type": ["string", "null"],
+          "description": "Free-form plan text for the view; not a decision card."
+        }
+      },
+      "additionalProperties": false
+    },
+    "serverReady": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "sessionId"],
+      "properties": {
+        "type": { "const": "ready" },
+        "sessionId": { "type": "string" },
+        "historyTruncated": { "type": "boolean" },
+        "historyCursor": { "type": ["string", "null"] }
+      }
+    },
+    "serverSnapshot": {
+      "allOf": [
+        {
+          "type": "object",
+          "required": ["type"],
+          "properties": { "type": { "const": "snapshot" } }
+        },
+        { "$ref": "#/$defs/snapshotBody" }
+      ]
+    },
+    "serverEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "event"],
+      "properties": {
+        "type": { "const": "event" },
+        "event": { "$ref": "#/$defs/sdkEvent" }
+      }
+    },
+    "serverError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "code", "message"],
+      "properties": {
+        "type": { "const": "error" },
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "clientMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "message" },
+        "text": { "type": "string" }
+      }
+    },
+    "clientPermission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "decision"],
+      "properties": {
+        "type": { "const": "permission" },
+        "requestId": { "type": "string" },
+        "decision": { "enum": ["allow", "deny"] }
+      }
+    },
+    "clientUserInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "answer"],
+      "properties": {
+        "type": { "const": "userInput" },
+        "requestId": { "type": "string" },
+        "answer": { "type": "string" },
+        "wasFreeform": { "type": "boolean" }
+      }
+    },
+    "clientElicitation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "action"],
+      "properties": {
+        "type": { "const": "elicitation" },
+        "requestId": { "type": "string" },
+        "action": { "enum": ["accept", "decline", "cancel"] },
+        "content": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "clientPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "approved"],
+      "properties": {
+        "type": { "const": "plan" },
+        "requestId": { "type": "string" },
+        "approved": { "type": "boolean" },
+        "selectedAction": { "type": "string" },
+        "feedback": {
+          "type": "string",
+          "description": "Use empty string when there is no feedback."
+        }
+      }
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/sdkEvent" },
+    { "$ref": "#/$defs/serverReady" },
+    { "$ref": "#/$defs/serverSnapshot" },
+    { "$ref": "#/$defs/serverEvent" },
+    { "$ref": "#/$defs/serverError" },
+    { "$ref": "#/$defs/clientMessage" },
+    { "$ref": "#/$defs/clientPermission" },
+    { "$ref": "#/$defs/clientUserInput" },
+    { "$ref": "#/$defs/clientElicitation" },
+    { "$ref": "#/$defs/clientPlan" }
+  ]
+}

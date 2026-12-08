@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/chat-target.schema.json",
+  "title": "Jarvis chat target",
+  "description": "Success body for GET /api/chat/target?key=.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["card", "session", "session_host"],
+  "properties": {
+    "card": {
+      "type": "object",
+      "description": "Board card row (same fields the board view already loaded).",
+      "required": ["key", "task"],
+      "properties": {
+        "key": { "type": "string" },
+        "task": { "type": "string" },
+        "title": { "type": ["string", "null"] },
+        "phase": { "type": "string" },
+        "assigned": { "type": ["boolean", "null"] },
+        "retained": { "type": "boolean" },
+        "project": { "type": ["string", "null"] },
+        "repository": { "type": ["string", "null"] }
+      }
+    },
+    "session": {
+      "type": ["object", "null"],
+      "description": "Selected SDK or legacy session for this card, or null.",
+      "properties": {
+        "id": { "type": "string" },
+        "state": { "type": ["string", "null"] },
+        "active": { "type": "boolean" },
+        "in_use": { "type": ["boolean", "null"] },
+        "ended": { "type": "boolean" },
+        "resume_available": { "type": "boolean" },
+        "console_available": { "type": "boolean" },
+        "readOnly": { "type": "boolean" },
+        "chat_available": { "type": "boolean" },
+        "generation": { "type": "integer", "minimum": 0 },
+        "backend": {
+          "type": "string",
+          "enum": ["sdk", "legacy"],
+          "description": "Transport discriminator for SDK and legacy sessions."
+        }
+      },
+      "required": ["id", "backend"]
+    },
+    "session_host": {
+      "type": ["object", "null"],
+      "required": ["sessions"],
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "description": "Active + archive session ids (no backend field here).",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string" }
+            }
+          }
+        },
+        "current": { "type": ["string", "null"] },
+        "generation": { "type": "integer" }
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "type": "boolean",
+          "description": "Explicit true required to enable POST session/create."
+        },
+        "resume": {
+          "type": "boolean",
+          "description": "Explicit true required to enable POST session/resume."
+        },
+        "state": { "type": ["string", "null"] },
+        "reason": { "type": ["string", "null"] },
+        "next_eligible_at": { "type": ["number", "null"] },
+        "recovery_question": {
+          "type": ["object", "null"],
+          "properties": {
+            "id": { "type": "string" },
+            "generation": { "type": "integer" },
+            "question": { "type": "string" }
+          },
+          "required": ["id", "question"]
+        }
+      }
+    }
+  }
+}

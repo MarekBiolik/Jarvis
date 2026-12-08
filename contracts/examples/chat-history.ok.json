@@ -1,0 +1,36 @@
+{
+  "events": [
+    {
+      "id": "a-1",
+      "type": "user.message",
+      "data": {
+        "content": "Run skill brain on repo-a."
+      }
+    },
+    {
+      "id": "a-2",
+      "type": "assistant.message",
+      "data": {
+        "content": "Using **brain** in `repo-a`. Next I will open **pr**."
+      }
+    },
+    {
+      "id": "a-tool-start",
+      "type": "tool.execution_start",
+      "data": {
+        "toolCallId": "call-brain-1",
+        "toolName": "brain"
+      }
+    },
+    {
+      "id": "a-tool-done",
+      "type": "tool.execution_complete",
+      "data": {
+        "toolCallId": "call-brain-1",
+        "result": "Indexed rules for repo-a"
+      }
+    }
+  ],
+  "cursor": "older",
+  "hasMore": true
+}
