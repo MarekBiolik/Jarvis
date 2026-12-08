@@ -83,19 +83,32 @@ body.online .hud { opacity: 1; transform: none; }
 }
 .hud-top > * { pointer-events: auto; }
 .brand-col { display: flex; flex-direction: column; gap: 10px; flex: none; }
-.brand { display: flex; align-items: center; gap: 12px; }
-.logo { width: 36px; height: 36px; position: relative; flex: none; }
-.logo svg { width: 100%; height: 100%; overflow: visible; }
-.logo .spin { transform-origin: 24px 24px; animation: spin 18s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-h1 { margin: 0; font: 600 1.25rem/1 var(--display); letter-spacing: 0.12em; color: #fff; white-space: nowrap; }
-h1 b { font-weight: 600; letter-spacing: 0.12em; color: #fff; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.mark { width: auto; height: 48px; display: block; }
+.brand-rule {
+  width: 1px;
+  height: 36px;
+  flex: none;
+  background: linear-gradient(180deg, rgba(89, 206, 248, 0), rgba(140, 210, 255, 0.95) 50%, rgba(89, 206, 248, 0));
+  box-shadow: 0 0 10px rgba(80, 180, 255, 0.4);
+}
+.brand h1, .boot-title {
+  margin: 0;
+  font: 500 1.15rem/1 "Orbitron", var(--display);
+  letter-spacing: 0.22em;
+  line-height: 1;
+  white-space: nowrap;
+  background: linear-gradient(180deg, #ffffff 0%, #d5dee8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 .view-name {
-  margin: 2px 0 0;
-  font: 500 0.68rem/1 var(--mono);
-  letter-spacing: 0.16em;
+  margin: 6px 0 0;
+  font: 500 0.62rem/1 var(--display);
+  letter-spacing: 0.34em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: #b7c8d8;
 }
 .brand-actions { display: flex; gap: 8px; }
 .burger { display: inline-flex; flex-direction: column; gap: 3px; width: 13px; }
@@ -260,6 +273,23 @@ body.panel-open .hud-top { right: calc(var(--panel-w) + 44px); }
 .deck[hidden] { display: none; }
 body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: min(1120px, calc(100vw - var(--panel-w) - 88px)); }
 .deck-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 0 0 16px; }
+.deck-title-row { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.deck-title-row h2 { margin: 0; }
+.deck-scan-usage {
+  flex: none;
+  margin-top: 4px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--white, #fff) 6%, transparent);
+  color: var(--text, #f3f5f8);
+  font: 600 0.72rem/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.deck-scan-usage:hover:not(:disabled) { border-color: var(--accent, #59cef8); color: var(--accent, #59cef8); }
+.deck-scan-usage:disabled { opacity: 0.55; cursor: wait; }
 .eyebrow { font: 600 10.5px/1 var(--ui); letter-spacing: 0.3em; color: var(--orange); }
 .deck h2 { margin: 8px 0 0; font: 600 28px/1.1 var(--display); letter-spacing: 0.02em; }
 .deck h2 small { display: block; margin-top: 6px; font: 400 13px var(--ui); letter-spacing: 0.02em; color: var(--muted); }
@@ -278,7 +308,18 @@ body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: 
 .card .desc { grid-area: desc; margin-top: 8px; font: 400 12.5px/1.45 var(--ui); color: var(--muted); }
 .card .bar { grid-area: bar; margin-top: 10px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
 .card .bar i { display: block; height: 100%; background: var(--accent); }
-.card .tok { grid-area: tok; margin-top: 4px; font: 500 10px var(--mono); color: var(--muted); }
+.card .tok {
+  grid-area: tok;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  font: 500 10px var(--mono);
+  color: var(--muted);
+}
+.card .tok-size { min-width: 0; }
+.card .tok-used { flex: none; text-align: right; }
 .card.unused { opacity: 0.72; }
 .card.unused .bar i { opacity: 0.25; }
 .card.parked > * { opacity: 0.6; }
@@ -390,6 +431,7 @@ body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: 
 .meta dd.warn { color: var(--amber); }
 .md .withheld { margin: 0; font: 400 12px var(--mono); color: var(--muted); }
 .meta :nth-last-child(-n + 2) { border-bottom: 0; }
+h1 { margin: 0; color: var(--text); }
 .sec { margin: 20px 0 10px; display: flex; align-items: center; gap: 10px; font: 600 10px var(--mono); letter-spacing: 0.22em; color: var(--muted); }
 .sec::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
 .links { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -608,11 +650,10 @@ body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: 
 }
 .boot.done { opacity: 0; visibility: hidden; }
 .boot-inner { width: min(560px, calc(100vw - 32px)); }
-.boot-logo { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
-.boot-logo .logo { width: 40px; height: 40px; }
-.boot-title { font: 600 26px var(--display); letter-spacing: 0.18em; }
-.boot-title b { font-weight: 600; letter-spacing: 0.18em; }
-.boot-sub { font: 500 10px var(--mono); letter-spacing: 0.3em; color: var(--orange); margin-top: 6px; }
+.boot-logo { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; }
+.boot-logo .mark { height: 68px; }
+.boot-title { font-size: 1.7rem; }
+.boot-sub { font: 500 0.68rem/1 var(--display); letter-spacing: 0.34em; color: #b7c8d8; margin-top: 8px; }
 .boot-log { margin: 0; min-height: 150px; font: 400 12.5px/1.75 var(--mono); color: var(--muted); white-space: pre-wrap; }
 .boot-log .ok { color: #5dff9b; }
 .boot-log .warn { color: var(--amber); }
@@ -638,8 +679,9 @@ body.panel-open .deck { left: calc((100vw - var(--panel-w) - 44px) / 2); width: 
   :root { --panel-w: 100%; }
   .hud-top { top: 12px; left: 12px; right: 12px; flex-direction: column; gap: 10px; }
   .brand-col { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; width: 100%; }
-  .logo { width: 24px; height: 24px; }
-  h1 { font-size: 17px; }
+  .mark { height: 32px; }
+  .brand h1 { font-size: 0.95rem; }
+  .brand-rule { height: 26px; }
   .view-name { margin: 2px 0 0; text-align: left; }
   .brand-actions { margin: 0; width: 100%; }
   .brand-actions .pill { flex: 1; height: 32px; }

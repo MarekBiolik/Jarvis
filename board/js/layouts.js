@@ -25,7 +25,11 @@
   const wrap = (a) => ((a % TAU) + TAU) % TAU;
 
   // ---------- structure ----------
-  // Branches come from "structure" links (source = parent): one per hub, holding all of its descendants in DFS order.
+  // Branch anchors are public `project` nodes and legacy `hub` nodes. Groups follow structure edges
+  // (and stable node ids), not the display-only `project` label which may be shared across repos.
+  function isBranchAnchor(n) {
+    return n && (n.type === 'hub' || n.type === 'project');
+  }
   function prepare(nodes, links) {
     const parent = new Map(), kids = new Map(nodes.map((n) => [n.id, []]));
     for (const l of links) {
@@ -37,12 +41,12 @@
 
     const core = nodes.find((n) => n.type === 'core') || null;
     const sections = nodes.filter((n) => n.type === 'section');
-    const hubs = nodes.filter((n) => n.type === 'hub');
+    const hubs = nodes.filter(isBranchAnchor);
     const seen = new Set([...(core ? [core.id] : []), ...sections.map((n) => n.id), ...hubs.map((n) => n.id)]);
     const depth = new Map();
     const walk = (n, d, out) => {
-      for (const c of kids.get(n.id)) {
-        if (seen.has(c.id)) continue;
+      for (const c of kids.get(n.id) || []) {
+        if (seen.has(c.id) || isBranchAnchor(c)) continue;
         seen.add(c.id); depth.set(c.id, d); out.push(c);
         walk(c, d + 1, out);
       }
@@ -53,10 +57,19 @@
       const kind = BEAD_HUBS.has(hub.id) ? 'bead' : APP_HUBS.has(hub.id) ? 'app' : 'inner';
       return { hub, items, kind, color: hub.color, a0: 0, a1: 0, w: 0 };
     });
-    const orphans = nodes.filter((n) => !seen.has(n.id));
+    // Global skills (and other non-anchor nodes) hang from core as their own lane/wedge.
+    const orphans = nodes.filter((n) => !seen.has(n.id) && !isBranchAnchor(n));
     if (orphans.length) {
       for (const n of orphans) depth.set(n.id, 1);
-      branches.push({ hub: null, items: orphans, kind: 'inner', color: WHITE, a0: 0, a1: 0, w: 0 });
+      branches.push({
+        hub: null,
+        items: orphans,
+        kind: 'inner',
+        color: orphans.find((n) => n.color)?.color || WHITE,
+        a0: 0,
+        a1: 0,
+        w: 0,
+      });
     }
 
     // Angular sectors, weighted by the square root of size so one big branch doesn't swallow the circle. Only active
@@ -406,61 +419,142 @@
   }
 
   // ---------- 2D: timeline ----------
-  // One lane per branch, x = last modified. Undated hubs and groups sit at the start of their lane.
+  // Pick tick stops for [t0, t1] with unique labels. Uses UTC so narrow windows stay readable.
+  function timelineTicks(t0, t1, maxTicks = 6) {
+    const span = Math.max(1, t1 - t0);
+    const HOUR = 3600e3, DAY = 864e5;
+    let step;
+    if (span <= 3 * HOUR) step = 30 * 60e3;
+    else if (span <= 36 * HOUR) step = 6 * HOUR;
+    else if (span <= 14 * DAY) step = DAY;
+    else if (span <= 90 * DAY) step = 7 * DAY;
+    else if (span <= 800 * DAY) step = 30 * DAY;
+    else step = 365 * DAY;
+
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    const fmt = (t) => {
+      const d = new Date(t);
+      const mon = months[d.getUTCMonth()];
+      const day = d.getUTCDate();
+      const year = d.getUTCFullYear();
+      if (span <= 36 * HOUR) {
+        return `${mon} ${day} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())} UTC`;
+      }
+      if (span > 300 * DAY || (new Date(t0).getUTCFullYear() !== new Date(t1).getUTCFullYear())) {
+        return `${mon} ${day} ${year}`;
+      }
+      return `${mon} ${day}`;
+    };
+
+    // Align first tick to a nice UTC boundary without inventing skill times.
+    let cursor = Math.floor(t0 / step) * step;
+    if (cursor < t0 - step * 0.01) cursor += step;
+    const raw = [];
+    if (cursor > t0 + step * 0.15) raw.push(t0);
+    for (let t = cursor; t <= t1 + 1; t += step) {
+      if (t >= t0 - 1 && t <= t1 + 1) raw.push(Math.min(t1, Math.max(t0, t)));
+      if (raw.length > maxTicks * 3) break;
+    }
+    if (!raw.length || raw[raw.length - 1] < t1 - step * 0.05) raw.push(t1);
+
+    // Thin to maxTicks while keeping ends; drop consecutive duplicate labels.
+    const stride = Math.max(1, Math.ceil((raw.length - 1) / Math.max(1, maxTicks - 1)));
+    const picked = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (i === 0 || i === raw.length - 1 || i % stride === 0) picked.push(raw[i]);
+    }
+    const out = [];
+    let last = '';
+    for (const t of picked) {
+      const text = fmt(t);
+      if (text === last) continue;
+      last = text;
+      out.push({ t, text });
+    }
+    if (!out.length) out.push({ t: t0, text: fmt(t0) });
+    return out;
+  }
+
+  // One lane per repository (or legacy hub). Heads are anchors, not dated events. Global skills get their own lane.
+  // Only real file mtimes go on the time axis — never build time, directory dates, or "now".
   function timeline(ctx, rand, d, out) {
     const { R, core, sections, branches, nodes } = ctx;
-    const lanes = [{ head: core, items: sections, color: '#fff1e0' }, ...branches.map((b) => ({ head: b.hub, items: b.items, color: b.color }))];
-    const gap = 96, L = R * 1.5, CURVE = 2.2; // recent weeks get more room than old months
-    const times = nodes.map((n) => n.mtime).filter((t) => t > 0);
-    let t0 = times.length ? Math.min(...times) : Date.now() - 864e5 * 30, t1 = times.length ? Math.max(...times) : Date.now();
-    if (t1 - t0 < 864e5) { t0 -= 864e5; t1 += 3600e3; }
-    const xOf = (t) => -L + Math.pow(Math.max(0, (t - t0) / (t1 - t0)), CURVE) * 2 * L;
-    const tAt = (f) => t0 + (t1 - t0) * Math.pow(f, 1 / CURVE); // inverse of xOf, for evenly spaced ticks
+    const lanes = [];
+    if (core || sections.length) lanes.push({ head: core, items: sections, color: '#fff1e0', label: 'CORE' });
+    for (const b of branches) {
+      if (b.hub) lanes.push({ head: b.hub, items: b.items, color: b.color, label: b.hub.label });
+      else if (b.items.length) lanes.push({ head: null, items: b.items, color: b.color || WHITE, label: 'GLOBAL' });
+    }
+    if (!lanes.length) lanes.push({ head: core, items: [], color: WHITE, label: 'EMPTY' });
+    const gap = Math.max(72, Math.min(110, 520 / Math.max(1, lanes.length)));
+    const L = R * 1.55;
+    const CURVE = 2.2;
+    const times = nodes.map((n) => n.mtime).filter((t) => typeof t === 'number' && t > 0);
+    const hasDates = times.length > 0;
+    let t0 = 0, t1 = 1;
+    if (hasDates) {
+      t0 = Math.min(...times);
+      t1 = Math.max(...times);
+      if (t1 - t0 < 864e5) { t0 -= 864e5; t1 += 3600e3; }
+    }
+    const xOf = (t) => -L + Math.pow(Math.max(0, (t - t0) / (t1 - t0 || 1)), CURVE) * 2 * L;
+    const tAt = (f) => t0 + (t1 - t0) * Math.pow(f, 1 / CURVE);
     const laneY = (k) => (k - (lanes.length - 1) / 2) * gap;
+    const undatedX = -L - 40;
     lanes.forEach((lane, k) => {
       const y = laneY(k);
-      if (lane.head) at(lane.head, -L - (lane.head.type === "core" ? 190 : 150), y, 0);
-      const dated = lane.items.filter((n) => n.mtime > 0).sort((a, b) => a.mtime - b.mtime);
-      // Undated items (groups, MCP servers, inline hooks) fan out in a small grid between the lane head and the
-      // first date instead of piling onto one point: up to 5 per row, rows alternating below and above the lane.
-      // They start right of the head so they stay clear of its label.
-      lane.items.filter((n) => !(n.mtime > 0)).forEach((n, i) => {
-        const col = i % 5, row = Math.floor(i / 5);
-        at(n, -L - 92 + col * 24, y + (row ? (row % 2 ? 1 : -1) * Math.ceil(row / 2) * 20 : 0), 0);
+      if (lane.head) at(lane.head, -L - (lane.head.type === 'core' ? 200 : 170), y, 0);
+      const dated = hasDates
+        ? lane.items.filter((n) => n.mtime > 0).sort((a, b) => a.mtime - b.mtime)
+        : [];
+      const undated = lane.items.filter((n) => !(n.mtime > 0));
+      undated.forEach((n, i) => {
+        const col = i % 4, row = Math.floor(i / 4);
+        at(n, undatedX + col * 28, y + (row ? (row % 2 ? 1 : -1) * Math.ceil(row / 2) * 18 : 0), 0);
       });
       let lastX = -Infinity, stack = 0;
       for (const n of dated) {
         const x = xOf(n.mtime);
-        stack = x - lastX < 22 ? stack + 1 : 0;
+        stack = x - lastX < 26 ? stack + 1 : 0;
         if (!stack) lastX = x;
-        const off = stack ? (stack % 2 ? 1 : -1) * Math.min(26, Math.ceil(stack / 2) * 13) : 0;
-        at(n, x + (stack > 4 ? (stack - 4) * 6 : 0), y + off, 0);
+        const off = stack ? (stack % 2 ? 1 : -1) * Math.min(28, Math.ceil(stack / 2) * 14) : 0;
+        at(n, x + (stack > 4 ? (stack - 4) * 7 : 0), y + off, 0);
       }
     });
     const top = laneY(0) - gap / 2, bottom = laneY(lanes.length - 1) + gap / 2;
-    out.extent = { w: L + 260, h: Math.max(-top, bottom) + 50 };
+    out.extent = { w: L + 280, h: Math.max(-top, bottom) + 56 };
 
-    const ticks = 6;
-    const fmt = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
-    for (let i = 0; i <= ticks; i++) {
-      const t = tAt(i / ticks);
-      out.captions.push({ x: xOf(t), y: bottom + 26, z: 0, text: fmt(t), color: '#8a7a6e', kind: 'tick' });
+    if (hasDates) {
+      let lastTickX = -Infinity;
+      for (const tick of timelineTicks(t0, t1)) {
+        const x = xOf(tick.t);
+        // Drop ticks that would paint on top of the previous label.
+        if (x - lastTickX < 56) continue;
+        lastTickX = x;
+        out.captions.push({ x, y: bottom + 26, z: 0, text: tick.text, color: '#8a7a6e', kind: 'tick' });
+      }
+    } else {
+      out.captions.push({ x: 0, y: bottom + 26, z: 0, text: 'NO DATED SKILLS', color: '#8a7a6e', kind: 'tick' });
     }
     out.captions.push({ x: -L - 150, y: bottom + 26, z: 0, text: 'LANE', color: '#5c4f46', kind: 'tick' });
+    out.captions.push({ x: undatedX + 28, y: top - 18, z: 0, text: 'UNDATED', color: '#8a7a6e', kind: 'tick' });
 
-    const laneShare = budget(d, 0.52), perLane = Math.floor(laneShare / lanes.length);
+    const laneShare = budget(d, 0.52), perLane = Math.max(1, Math.floor(laneShare / lanes.length));
     lanes.forEach((lane, k) => {
-      const c = ctx.colorIndex(lane.color), y = laneY(k);
+      const c = ctx.colorIndex(lane.color || WHITE), y = laneY(k);
       for (let j = 0; j < perLane; j++) put(d, -L + ((j + 0.5) / perLane) * 2 * L, y + gauss(rand) * 1.2, 0, c, 0);
     });
-    for (let i = budget(d, 0.14); i > 0; i--) { // tick columns
-      const x = xOf(tAt(((rand() * (ticks + 1)) | 0) / ticks));
-      put(d, x, top + rand() * (bottom - top), 0, 0, 0);
-    }
-    const dated = nodes.filter((n) => n.mtime > 0 && n.type !== 'core');
-    for (let i = budget(d, 0.24); i > 0 && dated.length; i--) { // heat around each edit
-      const n = dated[(rand() * dated.length) | 0], b = ctx.branchOf.get(n.id);
-      put(d, n.tx + gauss(rand) * 9, n.ty + gauss(rand) * 6, 0, b ? ctx.colorIndex(b.color) : 0, rand() < 0.3 ? 1 : 0);
+    if (hasDates) {
+      for (let i = budget(d, 0.14); i > 0; i--) {
+        const x = xOf(tAt(((rand() * 7) | 0) / 6));
+        put(d, x, top + rand() * (bottom - top), 0, 0, 0);
+      }
+      const dated = nodes.filter((n) => n.mtime > 0 && n.type !== 'core' && n.type !== 'project' && n.type !== 'hub');
+      for (let i = budget(d, 0.24); i > 0 && dated.length; i--) {
+        const n = dated[(rand() * dated.length) | 0], b = ctx.branchOf.get(n.id);
+        put(d, n.tx + gauss(rand) * 9, n.ty + gauss(rand) * 6, 0, b ? ctx.colorIndex(b.color) : 0, rand() < 0.3 ? 1 : 0);
+      }
     }
     out.haze = (r2) => [-L + r2() * 2 * L, top + r2() * (bottom - top), 0, 0, 0];
   }
@@ -485,5 +579,10 @@
     return out;
   }
 
-  window.NeuralLayouts = { prepare, build, names: Object.keys(LAYOUTS), PHYSICS: new Set(['neural', 'force']), FLAT: new Set(['force', 'circle', 'hex', 'rings', 'timeline']) };
+  window.NeuralLayouts = {
+    prepare, build, timelineTicks,
+    names: Object.keys(LAYOUTS),
+    PHYSICS: new Set(['neural', 'force']),
+    FLAT: new Set(['force', 'circle', 'hex', 'rings', 'timeline']),
+  };
 })();
