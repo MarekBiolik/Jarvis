@@ -141,7 +141,9 @@
       n.badge = BADGE[n.type] && window.NeuralGlyphs
         ? badgeSprite(BADGE[n.type], window.NeuralGlyphs.glyphFor(n), n.color, n.active === false)
         : null;
-      n.hubBadge = n.type === 'hub' && window.NeuralGlyphs ? badgeSprite('hex', window.NeuralGlyphs.glyphFor(n), n.color, false) : null;
+      n.hubBadge = (n.type === 'hub' || n.type === 'project') && window.NeuralGlyphs
+        ? badgeSprite('hex', window.NeuralGlyphs.glyphFor(n), n.color, false)
+        : null;
       n.edgeStyle = `rgb(${n.rgb.join(',')})`;
     }
     const labelWidths = new Map(); // font|text -> px, so measureText runs once per label
@@ -226,6 +228,7 @@
     }
     const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
     function dustProgress(now) { return state.reduceMotion ? 1 : clamp((now - dust.t0) / MORPH, 0, 1); }
+    function dustBusy(now) { return !state.reduceMotion && dustProgress(now) < 1; }
 
     function drawDust(t) {
       if (!dust.to) return;
@@ -564,7 +567,7 @@
     }
 
     resize();
-    return { resize, draw, pick, setDust, burst, size: () => ({ W, H }) };
+    return { resize, draw, pick, setDust, burst, dustBusy, size: () => ({ W, H }) };
   }
 
   window.NeuralRenderer = { create };

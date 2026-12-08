@@ -3,21 +3,28 @@
     {
       "id": "user",
       "label": "User skills",
-      "path": "$HOME/.cursor/skills",
+      "path": "/tmp/example-skills",
       "color": "#59CEF8"
     },
     {
       "id": "cursor",
       "label": "Cursor skills",
-      "path": "$HOME/.cursor/skills-cursor",
+      "path": "/tmp/example-skills-cursor",
       "color": "#B0B0B0"
     }
   ],
-  "projects": [],
+  "projects": [
+    {
+      "id": "proj-a",
+      "label": "Project A",
+      "path": "/tmp/example-projects/proj-a",
+      "color": "#34d048"
+    }
+  ],
   "maxBodyChars": 40000,
   "usage": {
     "out": "usage.json",
-    "transcriptsRoot": "$HOME/.cursor/projects"
+    "transcriptsRoot": "/tmp/example-transcripts"
   },
   "integrations": {
     "task": false,

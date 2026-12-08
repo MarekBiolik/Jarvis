@@ -11,7 +11,7 @@ function startSecondBrain(isDemo) {
   const Sfx = window.NeuralSfx || { play() {}, setEnabled() {} }; // sound is optional
   const TAU = Math.PI * 2;
 
-  // Fallback palette when a node has no tint (demo / legacy). Live data colors by app tint.
+  // Fallback palette when a node has neither public `color` nor legacy `tint`.
   const COLORS = {
     core: '#ffffff', hub: '#ffd9c2', section: '#ffe8d6', project: '#ff8a3d', memory: '#ff6a2b',
     note: '#ff3b30', skill: '#ffb347', mod: '#4fd8ff', agent: '#9d8cff', reference: '#3aa0ff', mcp: '#3aa0ff', hook: '#2ee6b8', model: '#ff7ac8', group: '#ffd9c2',
@@ -20,10 +20,19 @@ function startSecondBrain(isDemo) {
     core: 'Core', hub: 'App', section: 'Section', project: 'Project', memory: 'Document',
     note: 'Rule', skill: 'Skill', mod: 'Mod', agent: 'Agent', reference: 'Source', mcp: 'MCP server', hook: 'Hook', model: 'Model', group: 'Where',
   };
-  // One channel per app/where — color is the place, not skill vs rule.
+  // Channels: public project nodes (and legacy hubs). Color is the place, not skill vs rule.
   const APPS = Array.isArray(BRAIN.apps) && BRAIN.apps.length
     ? BRAIN.apps
-    : [...new Map(BRAIN.nodes.filter((n) => n.type === 'hub' && n.app).map((n) => [n.app, { id: n.app, label: n.label, color: n.tint || COLORS.hub }])).values()];
+    : [...new Map(
+      BRAIN.nodes
+        .filter((n) => n.type === 'project' || (n.type === 'hub' && n.app))
+        .map((n) => {
+          if (n.type === 'project') {
+            return [n.id, { id: n.id, label: n.label, color: n.color || n.tint || COLORS.project }];
+          }
+          return [n.app, { id: n.app, label: n.label, color: n.color || n.tint || COLORS.hub }];
+        }),
+    ).values()];
   const FILTERS = APPS.map((a) => ({ key: a.id, label: a.label, color: a.color, apps: [a.id] }));
   const VIEWS = [
     { key: 'orbs', label: '3D orbs', title: '3D orbs', subs: [['orb', 'Orb'], ['neural', 'Neural']] },
@@ -31,7 +40,7 @@ function startSecondBrain(isDemo) {
     { key: 'timeline', label: 'Timeline', title: 'Timeline', layout: 'timeline' },
     { key: 'skills', label: 'Skills', title: 'Skills deck', deck: true },
     { key: 'rules', label: 'Rules', title: 'Rules deck', deck: true },
-    { key: 'usage', label: 'Usage', title: 'Usage', deck: true },
+    // Usage deck stays off until a separate /api/usage contract ships.
   ];
   let sessionUsage = null;
   let sessionUsageError = null;
@@ -55,6 +64,8 @@ function startSecondBrain(isDemo) {
   const embedded = document.documentElement.classList.contains('embed');
   let loopPaused = embedded; // shell starts Orbit hidden; resume on postMessage
   let rafId = 0;
+  let paintNonce = 0; // bumped to force a draw after wake (must exist before first setView)
+  let last = 0, fpsFrames = 0, fpsT = 0, rendered = 0;
 
   function postParent(action, extra = {}) {
     if (!embedded || !window.parent || window.parent === window) return;
@@ -74,14 +85,14 @@ function startSecondBrain(isDemo) {
   }
 
   // ---------- graph data ----------
-  const colorOf = (n) => n.tint || COLORS[n.type] || '#ffffff';
   // Every node and link gets the same fixed set of fields up front. Objects with one shape keep V8's
   // property access fast in the physics and render loops; adding fields later made physics ~7x slower.
+  const rawById = new Map(BRAIN.nodes.map((n) => [n.id, n]));
   const nodes = BRAIN.nodes.map((n, i) => ({
     id: n.id, type: n.type, label: n.label, desc: n.desc || '', body: n.body || '', file: n.file, mtime: n.mtime, size: n.size || 0,
     sub: n.sub, project: n.project, from: n.from, version: n.version, model: n.model, active: n.active,
     usageCount: n.usageCount || 0, lastUsedAt: n.lastUsedAt || 0,
-    app: n.app, tint: n.tint, channel: n.app || n.type, color: colorOf(n), seed: i * 1.37, visibleNow: true,
+    app: n.app || (n.type === 'project' ? n.id : null), tint: n.tint, channel: n.app || n.type, color: n.color || n.tint || COLORS[n.type] || '#ffffff', seed: i * 1.37, visibleNow: true,
     degree: 0, r: 0, q: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fx: null, fy: null, fz: null, tx: 0, ty: 0, tz: 0,
     p: null, rgb: null, rgbDark: null, rgbLight: null, sprite: null, bodySprite: null, badge: null, hubBadge: null, edgeStyle: '',
   }));
@@ -89,21 +100,65 @@ function startSecondBrain(isDemo) {
   const links = BRAIN.links
     .map((l) => ({ source: byId.get(l.source), target: byId.get(l.target), kind: l.kind, bias: 0, rest: 0, k: 0, phase: 0 }))
     .filter((l) => l.source && l.target);
+  // Bind skills to repository ids via structure edges. Inherit project/source color when the skill has none.
+  for (const l of links) {
+    if (l.kind !== 'structure') continue;
+    const parent = l.source, child = l.target;
+    if (parent.type === 'project' || (parent.type === 'hub' && parent.app)) {
+      const channel = parent.type === 'project' ? parent.id : parent.app;
+      if (!child.app) child.app = channel;
+    }
+  }
+  for (const n of nodes) {
+    const raw = rawById.get(n.id);
+    if (raw?.color) n.color = raw.color;
+    else if (raw?.tint) n.color = raw.tint;
+    else if (n.app) {
+      const home = byId.get(n.app);
+      n.color = home?.color || COLORS[n.type] || '#ffffff';
+    } else {
+      n.color = COLORS[n.type] || '#ffffff';
+    }
+    n.channel = n.app || n.type;
+  }
+  // Distinguish repositories that share a display label (canvas + filters stay usable without color).
+  {
+    const repos = nodes.filter((n) => n.type === 'project' || (n.type === 'hub' && n.app));
+    const labelCount = new Map();
+    for (const n of repos) labelCount.set(n.label, (labelCount.get(n.label) || 0) + 1);
+    for (const n of repos) {
+      if ((labelCount.get(n.label) || 0) < 2) continue;
+      const tag = n.type === 'project' ? n.id.replace(/^project-/, '') : (n.app || n.id);
+      n.label = `${n.label} · ${tag}`;
+    }
+    for (const a of APPS) {
+      const node = byId.get(a.id);
+      if (node && node.label !== a.label) a.label = node.label;
+    }
+    for (const f of FILTERS) {
+      const app = APPS.find((a) => a.id === f.key);
+      if (app) { f.label = app.label; f.color = app.color; }
+    }
+  }
   const neighbors = new Map(nodes.map((n) => [n.id, new Set()]));
   for (const l of links) { neighbors.get(l.source.id).add(l.target.id); neighbors.get(l.target.id).add(l.source.id); }
   for (const n of nodes) { n.degree = neighbors.get(n.id).size; n.r = (BASE_R[n.type] || 6) + Math.min(6, Math.sqrt(n.degree) * 1.3); }
 
   const hidden = new Set();
-  const matchesFilter = (f, n) => (f.apps ? f.apps.includes(n.app) : (f.types || []).includes(n.channel));
-  const isVisible = (n) => n.type === 'core' || !FILTERS.some((f) => hidden.has(f.key) && matchesFilter(f, n));
+  const matchesFilter = (f, n) => {
+    if (f.apps) return f.apps.includes(n.app) || f.apps.includes(n.id);
+    return (f.types || []).includes(n.channel);
+  };
+  const isVisible = (n) => n.type === 'core' || n.type === 'project' || !FILTERS.some((f) => hidden.has(f.key) && matchesFilter(f, n));
   const refreshVisibility = () => { for (const n of nodes) n.visibleNow = isVisible(n); };
 
+  const isAnchor = (n) => n && (n.type === 'hub' || n.type === 'project');
   const physics = new Physics(nodes, links, {
-    charge: (d) => ({ core: 900, hub: 460, project: 260 })[d.type] || 130,
+    charge: (d) => ({ core: 900, hub: 460, project: 460 })[d.type] || 130,
     linkDistance: (l) => {
       if (l.kind !== 'structure') return 190;
-      if (l.source.type === 'core') return l.target.type === 'hub' ? 150 : 105;
-      return l.source.type === 'hub' ? 78 : 52;
+      if (l.source.type === 'core') return isAnchor(l.target) ? 150 : 105;
+      return isAnchor(l.source) ? 78 : 52;
     },
     linkStrength: (l) => (l.kind === 'structure' ? 0.7 : 0.04),
   });
@@ -123,7 +178,7 @@ function startSecondBrain(isDemo) {
   };
   const canvas = $('#graph');
   const renderer = window.NeuralRenderer.create(canvas, state);
-  window.__brain = { state, physics, cam, renderer, layoutCtx }; // devtools handle
+  window.__brain = { state, physics, cam, renderer, layoutCtx }; // wakeLoop attached after the main loop is defined
 
   // ---------- camera framing ----------
   const panelOpen = () => document.body.classList.contains('panel-open');
@@ -155,7 +210,8 @@ function startSecondBrain(isDemo) {
     fitting = true;
     cam.lookAt(0, 0, 0, fitDist());
     clearTimeout(fitTimer);
-    fitTimer = setTimeout(() => { fitting = false; }, 2500);
+    fitTimer = setTimeout(() => { fitting = false; wakeLoop(); }, 2500);
+    wakeLoop();
   }
 
   // ---------- views and layouts ----------
@@ -196,6 +252,7 @@ function startSecondBrain(isDemo) {
     if (state.flat) { cam.goal.yaw = Math.round(cam.goal.yaw / TAU) * TAU; cam.goal.pitch = 0; }
     else if (wasFlat || first) cam.goal.pitch = 0.46;
     if (!state.selected) recenter();
+    wakeLoop();
   }
 
   function setView(key, sub) {
@@ -209,6 +266,7 @@ function startSecondBrain(isDemo) {
     renderTabs();
     renderDeck();
     savePrefs();
+    wakeLoop();
   }
 
   const tabsEl = $('#tabs'), subtabsEl = $('#subtabs');
@@ -237,9 +295,7 @@ function startSecondBrain(isDemo) {
   const fmtTok = (t) => (t >= 1000 ? `${(t / 1000).toFixed(1)}k` : String(t));
   let deckFilter = 'all';
   function managerUsageUrl() {
-    // Standalone board (`npm run open` on 5210) talks to the manager; /orbit/ already shares that origin.
-    if (location.port === '5210') return 'http://127.0.0.1:5211/api/usage';
-    return '/api/usage';
+    return null;
   }
 
   function formatUsageCosts(costs) {
@@ -255,20 +311,9 @@ function startSecondBrain(isDemo) {
   }
 
   async function ensureSessionUsage() {
-    if (sessionUsage || sessionUsageLoading) return;
-    sessionUsageLoading = true;
-    sessionUsageError = null;
-    try {
-      const res = await fetch(managerUsageUrl());
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-      sessionUsage = await res.json();
-    } catch (err) {
-      sessionUsageError = err?.message || String(err);
-      sessionUsage = null;
-    } finally {
-      sessionUsageLoading = false;
-      if (view.key === 'usage') renderDeck();
-    }
+    sessionUsage = null;
+    sessionUsageError = 'Usage panel disabled until a separate contract ships.';
+    sessionUsageLoading = false;
   }
 
   function renderDeck() {
@@ -314,65 +359,88 @@ function startSecondBrain(isDemo) {
       </div>
       ${groups || '<div class="empty">Nothing to report.</div>'}`;
   }
+  // Deck filters use edge-bound repository ids (NeuralDeckGroups), not shared display labels.
+  const Deck = window.NeuralDeckGroups || {
+    buildGroups: (list) => [{ key: 'all', display: 'all', nodes: list }],
+    filterByGroup: (list, key) => (!key || key === 'all' ? list : list),
+    cardMeta: () => 'SKILL',
+    whereKey: () => 'global',
+  };
   function skillsDeck() {
     const skills = nodes.filter((n) => n.type === 'skill');
+    const groups = Deck.buildGroups(skills, { byId, apps: APPS });
     const hasUsage = skills.some((n) => n.usageCount > 0 || (BRAIN.stats && BRAIN.stats.usage));
     const total = skills.reduce((s, n) => s + tokens(n), 0);
     const used = skills.filter((n) => (n.usageCount || 0) > 0).length;
-    const whereKeys = [...new Set(skills.map((n) => n.project || n.sub || 'other'))];
-    const list = skills
-      .filter((n) => deckFilter === 'all' || (n.project || n.sub || 'other') === deckFilter)
-      .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0) || (a.project || '').localeCompare(b.project || '') || a.label.localeCompare(b.label));
+    if (deckFilter !== 'all' && !groups.some((g) => g.key === deckFilter)) deckFilter = 'all';
+    const list = Deck.filterByGroup(skills, deckFilter)
+      .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0) || Deck.cardMeta(a, groups).localeCompare(Deck.cardMeta(b, groups)) || a.label.localeCompare(b.label));
     // Scale against used skills in the current filter so a never-used giant can't shrink the whole deck.
     const scalePool = hasUsage ? list.filter((n) => (n.usageCount || 0) > 0) : list;
     const maxTok = Math.max(1, ...(scalePool.length ? scalePool : list).map(tokens));
-    const seg = [['all', `All (${skills.length})`], ...whereKeys.map((k) => [k, `${k} (${skills.filter((n) => (n.project || n.sub || 'other') === k).length})`])]
+    const seg = [['all', `All (${skills.length})`], ...groups.map((g) => [g.key, `${g.display} (${g.nodes.length})`])]
       .map(([k, l]) => `<button class="tab ${deckFilter === k ? 'on' : ''}" data-filter="${k}" aria-pressed="${deckFilter === k}">${esc(l)}</button>`).join('');
     const headSmall = hasUsage
       ? `${used} used · ${skills.length - used} never · ~${fmtTok(total)} tokens`
-      : `~${fmtTok(total)} tokens · run npm run usage`;
+      : `~${fmtTok(total)} tokens`;
     return `
       <div class="deck-head">
-        <div><div class="eyebrow">SKILLS · ${hasUsage ? 'USAGE FROM TRANSCRIPTS' : 'WHERE THEY LIVE'}</div><h2>${skills.length} skills <small>${esc(headSmall)}</small></h2></div>
+        <div>
+          <div class="eyebrow">SKILLS · ${hasUsage ? 'USAGE FROM TRANSCRIPTS' : 'WHERE THEY LIVE'}</div>
+          <div class="deck-title-row">
+            <h2>${skills.length} skills <small>${esc(headSmall)}</small></h2>
+            <button type="button" class="deck-scan-usage" data-scan-usage title="Scan Cursor transcripts for last skill use">Scan usage</button>
+          </div>
+        </div>
         <div class="seg">${seg}</div>
       </div>
       <div class="cards">${list.map((n) => {
         const uses = n.usageCount || 0;
         const tok = tokens(n);
         const barPct = Math.min(100, Math.max(2, (tok / maxTok) * 100));
-        const foot = hasUsage
-          ? `${uses ? `${uses} use${uses === 1 ? '' : 's'} · ${ago(n.lastUsedAt)}` : 'never used'} · ~${fmtTok(tok)} tok`
-          : `~${fmtTok(tok)} tokens`;
+        const usedLabel = hasUsage
+          ? (uses ? ago(n.lastUsedAt) : 'never used')
+          : '';
         return `
         <button class="card ${hasUsage && !uses ? 'unused' : ''}" data-id="${esc(n.id)}" style="--c:${n.color}">
           <span class="ico">${icon(n)}</span>
           <span class="name">${esc(n.label)}</span>
-          <span class="cmeta">${esc((n.project || n.sub || 'skill').toUpperCase())}</span>
+          <span class="cmeta">${esc(Deck.cardMeta(n, groups))}</span>
           ${n.desc ? `<span class="desc">${esc(truncate(n.desc, 96))}</span>` : ''}
           <span class="bar" title="Context size vs the largest skill"><i style="width:${barPct.toFixed(1)}%"></i></span>
-          <span class="tok">${esc(foot)}</span>
+          <span class="tok">
+            <span class="tok-size">~${esc(fmtTok(tok))} tok</span>
+            ${usedLabel ? `<span class="tok-used">${esc(usedLabel)}</span>` : ''}
+          </span>
         </button>`;
       }).join('') || '<div class="empty">Nothing here.</div>'}
       </div>`;
   }
   function rulesDeck() {
     const rules = nodes.filter((n) => n.type === 'note');
-    const whereKeys = [...new Set(rules.map((n) => n.project || 'other'))];
-    const list = rules
-      .filter((n) => deckFilter === 'all' || (n.project || 'other') === deckFilter)
-      .sort((a, b) => (a.project || '').localeCompare(b.project || '') || a.label.localeCompare(b.label));
-    const seg = [['all', `All (${rules.length})`], ...whereKeys.map((k) => [k, `${k} (${rules.filter((n) => (n.project || 'other') === k).length})`])]
+    if (!rules.length) {
+      return `
+        <div class="deck-head">
+          <div><div class="eyebrow">RULES · BY REPOSITORY</div><h2>0 rules</h2></div>
+        </div>
+        <div class="empty">No rules in this map.</div>`;
+    }
+    const groups = Deck.buildGroups(rules, { byId, apps: APPS });
+    if (deckFilter !== 'all' && !groups.some((g) => g.key === deckFilter)) deckFilter = 'all';
+    const list = Deck.filterByGroup(rules, deckFilter)
+      .sort((a, b) => Deck.cardMeta(a, groups).localeCompare(Deck.cardMeta(b, groups)) || a.label.localeCompare(b.label));
+    const seg = [['all', `All (${rules.length})`], ...groups.map((g) => [g.key, `${g.display} (${g.nodes.length})`])]
       .map(([k, l]) => `<button class="tab ${deckFilter === k ? 'on' : ''}" data-filter="${k}" aria-pressed="${deckFilter === k}">${esc(l)}</button>`).join('');
     return `
       <div class="deck-head">
-        <div><div class="eyebrow">RULES · BY PROJECT</div><h2>${rules.length} rules</h2></div>
+        <div><div class="eyebrow">RULES · BY REPOSITORY</div><h2>${rules.length} rules</h2></div>
         <div class="seg">${seg}</div>
       </div>
       <div class="cards">${list.map((n) => `
         <button class="card" data-id="${esc(n.id)}" style="--c:${n.color}">
           <span class="ico">${icon(n)}</span>
           <span class="name">${esc(n.label)}</span>
-          <span class="cmeta">${esc((n.project || 'rule').toUpperCase())}${n.file ? ` · ${esc(truncate(n.file, 48))}` : ''}</span>
+          <span class="cmeta">${esc(Deck.cardMeta(n, groups))}${n.file ? ` · ${esc(truncate(n.file, 48))}` : ''}</span>
           ${n.desc ? `<span class="desc">${esc(truncate(n.desc, 96))}</span>` : ''}
         </button>`).join('') || '<div class="empty">Nothing here.</div>'}
       </div>`;
@@ -460,7 +528,38 @@ function startSecondBrain(isDemo) {
         </section>`;
       }).join('')}`;
   }
+  async function runUsageScan(btn) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Scanning…';
+    try {
+      const res = await fetch('/api/orbit/usage', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Board-Intent': '1',
+        },
+        body: '{}',
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body?.error?.message || `Usage scan failed (${res.status})`);
+      }
+      location.reload();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = label;
+      window.alert(err?.message || String(err));
+    }
+  }
+
   deck.addEventListener('click', (e) => {
+    const scan = e.target.closest('[data-scan-usage]');
+    if (scan) {
+      e.preventDefault();
+      void runUsageScan(scan);
+      return;
+    }
     const f = e.target.closest('[data-filter]');
     if (f) { deckFilter = f.dataset.filter; renderDeck(); return; }
     const b = e.target.closest('[data-id]');
@@ -470,6 +569,8 @@ function startSecondBrain(isDemo) {
   // ---------- pointer: orbit or pan, drag nodes, pinch, wheel ----------
   const mouse = { x: 0, y: 0, in: false };
   const pointer = { down: false, moved: false, x: 0, y: 0, sx: 0, sy: 0, node: null, pts: new Map(), pinch: 0 };
+  // Reduced-motion users start with Motion off; the visible control is an explicit opt-in.
+  // Ordinary preferences keep idle auto-rotate on for active 3D views.
   let lastInteract = 0, autoOrbit = !reduceMotion;
   const tooltip = $('#tooltip');
 
@@ -477,6 +578,7 @@ function startSecondBrain(isDemo) {
     try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic or already-released pointer */ }
     pointer.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     lastInteract = performance.now();
+    wakeLoop();
     if (pointer.pts.size === 2) {
       const [a, b] = [...pointer.pts.values()];
       pointer.pinch = Math.hypot(a.x - b.x, a.y - b.y);
@@ -499,12 +601,13 @@ function startSecondBrain(isDemo) {
       return;
     }
     mouse.x = e.clientX; mouse.y = e.clientY; mouse.in = true;
-    if (!pointer.down) { hover(e.clientX, e.clientY); return; }
+    if (!pointer.down) { hover(e.clientX, e.clientY); wakeLoop(false); return; }
     const dx = e.clientX - pointer.x, dy = e.clientY - pointer.y;
     pointer.x = e.clientX; pointer.y = e.clientY;
     if (!pointer.moved && Math.hypot(e.clientX - pointer.sx, e.clientY - pointer.sy) < 4) return;
     pointer.moved = true;
     lastInteract = performance.now();
+    wakeLoop();
     canvas.classList.add('dragging');
     setHover(null);
     const n = pointer.node;
@@ -554,6 +657,7 @@ function startSecondBrain(isDemo) {
     lastInteract = performance.now();
     const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
     cam.zoom(Math.exp(Math.max(-300, Math.min(300, dy)) * 0.0011));
+    wakeLoop();
   }, { passive: false });
 
   function hover(x, y) {
@@ -679,6 +783,7 @@ function startSecondBrain(isDemo) {
     panelBody.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => select(byId.get(b.dataset.id))));
     panelBody.scrollTop = 0;
     frameView();
+    wakeLoop();
   }
 
   function closePanel() {
@@ -690,6 +795,7 @@ function startSecondBrain(isDemo) {
     document.body.classList.remove('panel-open');
     frameView();
     recenter();
+    wakeLoop();
   }
 
   // Decrypt-style reveal: random glyphs settle into the real title left to right.
@@ -707,7 +813,23 @@ function startSecondBrain(isDemo) {
   }
 
   // ---------- telemetry ----------
-  const S = { memories: 0, notes: 0, skills: 0, mods: 0, mcp: 0, agents: 0, connections: links.length, builtAt: Date.now(), files: 0, bytes: 0, buildMs: 0, ...BRAIN.stats };
+  // Host payloads may omit stats; derive type counts from nodes without inventing usage.
+  const countType = (t) => nodes.filter((n) => n.type === t).length;
+  const hostStats = BRAIN.stats && typeof BRAIN.stats === 'object' ? BRAIN.stats : {};
+  const S = {
+    ...hostStats,
+    memories: hostStats.memories ?? countType('memory'),
+    notes: hostStats.notes ?? countType('note'),
+    skills: hostStats.skills ?? countType('skill'),
+    mods: hostStats.mods ?? countType('mod'),
+    mcp: hostStats.mcp ?? countType('mcp'),
+    agents: hostStats.agents ?? countType('agent'),
+    connections: hostStats.connections ?? links.length,
+    builtAt: hostStats.builtAt ?? Date.now(),
+    files: hostStats.files ?? 0,
+    bytes: hostStats.bytes ?? 0,
+    buildMs: hostStats.buildMs ?? 0,
+  };
   // Tool counts are { active, total }; older data.js files stored a plain number.
   const pair = (v) => (v && typeof v === 'object' ? v : { active: Number(v) || 0, total: Number(v) || 0 });
   const STAT_ITEMS = [
@@ -760,6 +882,7 @@ function startSecondBrain(isDemo) {
     if (state.selected && !state.selected.visibleNow) closePanel();
     physics.reheat(0.15);
     renderFilters();
+    wakeLoop();
   });
   renderFilters();
 
@@ -767,7 +890,12 @@ function startSecondBrain(isDemo) {
   const input = $('#search'), results = $('#results');
   input.addEventListener('input', () => {
     const q = input.value.trim().toLowerCase();
-    if (!q) { state.searchHits = null; results.hidden = true; return; }
+    if (!q) {
+      state.searchHits = null;
+      results.hidden = true;
+      wakeLoop();
+      return;
+    }
     const wordStart = new RegExp(`(^|[^\\w])${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
     const hits = nodes
       .map((n) => ({ n, score: n.label.toLowerCase().includes(q) ? 2 : wordStart.test(`${n.desc || ''} ${n.body || ''}`) ? 1 : 0 }))
@@ -778,6 +906,7 @@ function startSecondBrain(isDemo) {
     results.innerHTML = hits.length
       ? hits.slice(0, 10).map(({ n }) => `<button data-id="${esc(n.id)}" style="--c:${n.color}"><span class="dot"></span>${esc(n.label)}<span class="type">${TYPE_NAMES[n.type]}</span></button>`).join('')
       : '<div class="empty">No matches yet.</div>';
+    wakeLoop();
   });
   results.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus so blur doesn't close it first
   results.addEventListener('click', (e) => {
@@ -823,6 +952,7 @@ function startSecondBrain(isDemo) {
     activeDay = activeDay === i || !days[i].ids.length ? null : i;
     state.highlight = activeDay == null ? null : new Set(days[i].ids);
     renderActivity();
+    wakeLoop();
   });
   renderActivity();
 
@@ -856,7 +986,7 @@ function startSecondBrain(isDemo) {
   // ---------- buttons, drawer, modal, keys ----------
   const orbitBtn = $('#orbit'), speed = $('#speed');
   const syncOrbitBtn = () => { orbitBtn.classList.toggle('on', autoOrbit); orbitBtn.setAttribute('aria-pressed', String(autoOrbit)); };
-  orbitBtn.addEventListener('click', () => { autoOrbit = !autoOrbit; lastInteract = 0; syncOrbitBtn(); });
+  orbitBtn.addEventListener('click', () => { autoOrbit = !autoOrbit; lastInteract = 0; syncOrbitBtn(); wakeLoop(); });
   syncOrbitBtn();
   const soundBtn = $('#sound');
   const syncSoundBtn = () => { soundBtn.classList.toggle('on', prefs.sound); soundBtn.setAttribute('aria-pressed', String(prefs.sound)); };
@@ -864,18 +994,20 @@ function startSecondBrain(isDemo) {
   soundBtn.addEventListener('click', () => { prefs.sound = !prefs.sound; Sfx.setEnabled(prefs.sound); syncSoundBtn(); savePrefs(); });
   // A soft tap for every other button in the HUD.
   document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn) Sfx.play('tap'); });
-  speed.addEventListener('input', () => { state.motion = Number(speed.value) / 100; });
+  speed.addEventListener('input', () => { state.motion = Number(speed.value) / 100; wakeLoop(); });
   $('#recenter').addEventListener('click', () => {
     if (state.selected) closePanel(); else recenter();
     cam.goal.pitch = state.flat ? 0 : 0.46;
     state.highlight = null; activeDay = null; renderActivity();
     input.value = ''; state.searchHits = null; results.hidden = true;
+    wakeLoop();
   });
   document.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => {
     lastInteract = performance.now();
-    if (b.dataset.zoom === 'fit') { if (state.selected) closePanel(); else recenter(); return; }
+    if (b.dataset.zoom === 'fit') { if (state.selected) closePanel(); else recenter(); wakeLoop(); return; }
     fitting = false;
     cam.zoom(b.dataset.zoom === 'in' ? 0.8 : 1.25);
+    wakeLoop();
   }));
 
   const drawer = $('#drawer'), menuBtn = $('#menu');
@@ -913,14 +1045,23 @@ function startSecondBrain(isDemo) {
     else if (drawerOpen()) openDrawer(false);
   });
 
+  let shellWantsPause = embedded;
+  let pageHidden = document.hidden;
+  function syncLoopPause() {
+    setLoopPaused(shellWantsPause || pageHidden);
+  }
   window.addEventListener('message', (event) => {
     if (event.origin !== location.origin) return;
     const data = event.data;
     if (!data || data.type !== 'jarvis') return;
-    if (data.action === 'pause') setLoopPaused(true);
-    if (data.action === 'resume') setLoopPaused(false);
+    if (data.action === 'pause') { shellWantsPause = true; syncLoopPause(); }
+    if (data.action === 'resume') { shellWantsPause = false; syncLoopPause(); }
     if (data.action === 'menu') openDrawer(!drawerOpen());
     if (data.action === 'system') openModal(!modalOpen());
+  });
+  document.addEventListener('visibilitychange', () => {
+    pageHidden = document.hidden;
+    syncLoopPause();
   });
 
   const STAGES = [
@@ -960,6 +1101,7 @@ function startSecondBrain(isDemo) {
     fitTimer = setTimeout(() => { fitting = false; }, state.structured ? 2500 : 9000);
     countUp();
     lastInteract = performance.now() - 2000;
+    wakeLoop();
   }
   function runBoot() {
     if (reduceMotion) { finishBoot(); return; }
@@ -989,47 +1131,111 @@ function startSecondBrain(isDemo) {
   // Embedded: skip the in-frame boot UI — the shell cold-start covers first paint.
   if (embedded) finishBoot();
   else runBoot();
-  let last = performance.now(), fpsFrames = 0, fpsT = last, rendered = 0;
+  last = performance.now(); fpsT = last;
+  const camSettled = () => {
+    const g = cam.goal;
+    const near = (a, b) => Math.abs(a - b) < 0.002;
+    return near(cam.yaw, g.yaw) && near(cam.pitch, g.pitch) && near(cam.dist, g.dist)
+      && near(cam.tx, g.tx) && near(cam.ty, g.ty) && near(cam.tz, g.tz)
+      && near(cam.cx, g.cx) && near(cam.cy, g.cy);
+  };
+  const nodesSettled = () => {
+    if (!state.structured) return !physics.active;
+    for (const n of nodes) {
+      if (Math.abs(n.tx - n.x) > 0.35 || Math.abs(n.ty - n.y) > 0.35 || Math.abs(n.tz - n.z) > 0.35) return false;
+    }
+    return true;
+  };
+  const snapNodes = () => {
+    if (!state.structured) return;
+    for (const n of nodes) { n.x = n.tx; n.y = n.ty; n.z = n.tz; }
+  };
+  function sceneBusy(nowSec) {
+    if (!booted) return true;
+    if (view && view.deck) return false;
+    if (pointer.down || pointer.pts.size) return true;
+    if (fitting) return true;
+    if (!state.structured) return physics.active;
+    if (!state.flat && autoOrbit && state.motion > 0) return true;
+    if (renderer.dustBusy && renderer.dustBusy(nowSec)) return true;
+    if (!nodesSettled()) return true;
+    if (!camSettled()) return true;
+    return false;
+  }
+  function wakeLoop(reason) {
+    paintNonce++;
+    if (reason) lastInteract = performance.now();
+    if (loopPaused) return;
+    if (rafId) return;
+    last = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
   function setLoopPaused(paused) {
     loopPaused = !!paused;
-    if (!loopPaused && !rafId) {
-      last = performance.now();
-      rafId = requestAnimationFrame(frame);
-    }
+    if (!loopPaused) wakeLoop();
+    else if (rafId) { /* frame will clear rafId when it sees loopPaused */ }
   }
   function frame(now) {
     if (loopPaused) { rafId = 0; return; }
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (booted) {
-      if (state.structured) { // ease every node toward its slot in the current layout
+    const nowSec = now / 1000;
+    const deckOnly = !!(view && view.deck);
+    const nonce = paintNonce;
+    let busy = sceneBusy(nowSec);
+
+    if (booted && !deckOnly) {
+      if (state.structured) {
         const e = reduceMotion ? 1 : 1 - Math.exp(-dt * 3.2);
         for (const n of nodes) { n.x += (n.tx - n.x) * e; n.y += (n.ty - n.y) * e; n.z += (n.tz - n.z) * e; }
+        if (nodesSettled()) snapNodes();
       } else physics.tick();
     }
-    const target = extent ? Math.max(extent.w, extent.h) : physics.bounds();
-    state.radius += (target - state.radius) * 0.08;
+    if (!deckOnly) {
+      const target = extent ? Math.max(extent.w, extent.h) : physics.bounds();
+      state.radius += (target - state.radius) * 0.08;
 
-    if (booted && autoOrbit && !state.flat && !pointer.down && now - lastInteract > 3500) cam.goal.yaw += dt * 0.075 * state.motion;
-    if (state.selected && !(state.flat && pointer.down && pointer.moved)) { cam.goal.tx = state.selected.x; cam.goal.ty = state.selected.y; cam.goal.tz = state.selected.z; }
-    else if (fitting && booted) cam.goal.dist = fitDist();
-    if (!booted) cam.goal.dist = 2600; // hold far away until the boot screen lifts, then dive in
+      if (booted && autoOrbit && !state.flat && !pointer.down && now - lastInteract > 3500) {
+        cam.goal.yaw += dt * 0.075 * state.motion;
+      }
+      if (state.selected && !(state.flat && pointer.down && pointer.moved)) {
+        cam.goal.tx = state.selected.x; cam.goal.ty = state.selected.y; cam.goal.tz = state.selected.z;
+      } else if (fitting && booted) cam.goal.dist = fitDist();
+      if (!booted) cam.goal.dist = 2600;
 
-    cam.update(dt);
-    if (mouse.in && !pointer.down && !isPhone() && fpsFrames % 6 === 0) hover(mouse.x, mouse.y);
-    rendered = renderer.draw(now / 1000);
-    placeTooltip();
+      cam.update(dt);
+      if (mouse.in && !pointer.down && !isPhone() && fpsFrames % 6 === 0) hover(mouse.x, mouse.y);
+      rendered = renderer.draw(nowSec);
+      placeTooltip();
+      busy = sceneBusy(nowSec) || nonce !== paintNonce;
+    } else {
+      rendered = 0;
+      busy = false;
+    }
 
     fpsFrames++;
     if (now - fpsT > 500) {
       renderRuntime(Math.round((fpsFrames * 1000) / (now - fpsT)), rendered);
       fpsFrames = 0; fpsT = now;
     }
-    rafId = requestAnimationFrame(frame);
+    // Settled structured views (e.g. Timeline) stop scheduling frames until wakeLoop.
+    if (busy || !booted) rafId = requestAnimationFrame(frame);
+    else rafId = 0;
   }
-  if (!loopPaused) rafId = requestAnimationFrame(frame);
+  syncLoopPause();
+  wakeLoop();
+  // Dev/test handle: wakeLoop + draw counter for idle-paint regressions.
+  let drawCount = 0;
+  const _draw = renderer.draw.bind(renderer);
+  renderer.draw = (...args) => { drawCount += 1; return _draw(...args); };
+  window.__brain = {
+    state, physics, cam, renderer, layoutCtx, wakeLoop,
+    getDrawCount: () => drawCount,
+    resetDrawCount: () => { drawCount = 0; },
+    isLoopRunning: () => !!rafId,
+  };
   postParent('ready', { title: viewTitle() });
-  window.addEventListener('resize', () => { renderer.resize(); frameView(); if (!state.selected) recenter(); });
+  window.addEventListener('resize', () => { renderer.resize(); frameView(); if (!state.selected) recenter(); wakeLoop(); });
 
   // ---------- utils ----------
   function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
@@ -1050,12 +1256,57 @@ function startSecondBrain(isDemo) {
   }
 }
 
-// Use the generated data.js when it exists; otherwise fall back to the bundled demo brain.
-if (window.BRAIN) startSecondBrain(false);
-else {
-  const s = document.createElement('script');
-  s.src = 'demo/data.js';
-  s.onload = () => startSecondBrain(true);
-  s.onerror = () => startSecondBrain(false);
-  document.head.appendChild(s);
+function normalizeOrbitPayload(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const rawNodes = Array.isArray(payload.nodes) ? payload.nodes : null;
+  if (!rawNodes) return null;
+  // Host scanners may send `path` only; the sheet already reads `file`.
+  const nodes = rawNodes.map((n) => ({
+    ...n,
+    file: n.file || n.path,
+    desc: n.desc || '',
+    body: n.body || '',
+  }));
+  const edges = Array.isArray(payload.edges)
+    ? payload.edges
+    : Array.isArray(payload.links)
+      ? payload.links
+      : [];
+  const links = edges.map((e) => ({
+    source: e.source ?? e.from,
+    target: e.target ?? e.to,
+    kind: e.kind || 'structure',
+  })).filter((e) => e.source && e.target);
+  return {
+    ...payload,
+    nodes,
+    links,
+    stats: payload.stats || { connections: links.length, builtAt: Date.now() },
+  };
 }
+
+function showOrbitLoadError(message) {
+  const log = document.getElementById('boot-log');
+  const stage = document.getElementById('boot-stage');
+  const num = document.getElementById('boot-num');
+  if (log) log.textContent = `FATAL: ${message}`;
+  if (stage) stage.textContent = 'ORBIT UNAVAILABLE';
+  if (num) num.textContent = 'ERR';
+  document.title = 'JARVIS · Orbit unavailable';
+}
+
+async function loadOrbitFromHost() {
+  try {
+    const res = await fetch('/api/orbit', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`GET /api/orbit → HTTP ${res.status}`);
+    const payload = await res.json();
+    const brain = normalizeOrbitPayload(payload);
+    if (!brain) throw new Error('GET /api/orbit returned an invalid map payload');
+    window.BRAIN = brain;
+    startSecondBrain(false);
+  } catch (err) {
+    showOrbitLoadError(err?.message || String(err));
+  }
+}
+
+loadOrbitFromHost();
