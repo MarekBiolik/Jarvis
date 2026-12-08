@@ -528,6 +528,8 @@ export function createState() {
         phase: "implement",
         project: "proj-a",
         repository: "repo-a",
+        worktree: "E:\\Work\\repo-a",
+        agent: "Copilot",
         jira_url: "https://example.com/browse/PROJ-123",
         pr: null,
         activity: { state: "waiting", since: now(), reason: "Needs input" },
@@ -697,6 +699,7 @@ export function createState() {
         events: recentA,
         snapshot: {
           busy: false,
+          tier: { effective: "standard", pending: null, activating: null },
           permissions: [
             {
               requestId: "req-tool-1",
@@ -787,8 +790,8 @@ export function createState() {
           ],
           plan: "1. Wire export\n2. Add tests\n3. Open PR via skill `pr`",
         },
-        // Preview cards: create/resume stay off even if a source later sends flags.
-        create: false,
+        // Writable demo enables New; read-only profile keeps create off via shellConfig.
+        create: true,
         resume: false,
       },
       "board/PROJ-123/docs": {
@@ -1039,7 +1042,18 @@ function clearRequest(session, requestId) {
 
 function targetPayload(card, session) {
   return {
-    card,
+    card: {
+      key: card.key,
+      task: card.task,
+      title: card.title ?? null,
+      phase: card.phase,
+      assigned: card.assigned ?? null,
+      retained: Boolean(card.retained),
+      project: card.project ?? null,
+      repository: card.repository ?? null,
+      worktree: card.worktree ?? card.repository ?? null,
+      agent: card.agent ?? null,
+    },
     session: session
       ? {
           id: session.id,
@@ -1978,6 +1992,23 @@ export function createDemoServer(
           code: "decide_failed",
           message: "Decision rejected by fixture",
         });
+        return;
+      }
+      if (data.type === "tier") {
+        const tier = data.tier === "high" ? "high" : data.tier === "standard" ? "standard" : null;
+        if (!tier) {
+          client.send({
+            type: "error",
+            code: "invalid_tier",
+            message: "tier must be standard or high",
+          });
+          return;
+        }
+        sess.snapshot = {
+          ...sess.snapshot,
+          tier: { effective: tier, pending: null, activating: null },
+        };
+        broadcast(state, cardKey, { type: "snapshot", ...sess.snapshot });
         return;
       }
       if (data.type === "message") {

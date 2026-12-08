@@ -11,7 +11,8 @@
   enabled/dailyCap edits until the settings panel closes; manual run POSTs are
   allowed for `intake` and `pr` only (`{ operation, run: true }`).
 - Board card `actions[]` may declare `kind` (`button` | `toggle`), `state` (toggles), optional `confirm`, `flow: "preview"` (preview → execute with token), optional `fields[]` (same as board actions, including `textarea` + initial `value`), and `requiresRequestId`. The shell does not interpret action ids; `pause` is an ordinary toggle. Toggle UI uses exact host `state` for the opaque key.
-- Optional card fields: `prState`, `prGate` (`ready`|`merge` × `pass`|`fail`|`unknown`, optional `reasons`/`checkedAt`/`stale`), `chatUrl` (same-origin path), `sessionHealth` (`offline`|`unknown`).
+- Optional card fields: `prState`, `prGate` (`ready`|`merge` × `pass`|`fail`|`unknown`, optional `reasons`/`checkedAt`/`stale`), `chatUrl` (same-origin path), `sessionHealth` (`offline`|`unknown`), `worktree`, `agent` (chat status bar).
+- Chat target card may include the same optional `worktree` / `agent` labels for the session footer.
 - Optional `notices[]` on `GET /api/board` with `POST /api/board/notices/:id/actions/:actionId`.
 - Optional `boardActions[]` with `fields[]` (`text` | `select` | `textarea`) and `POST /api/board/actions/:actionId` (may return `422` with `error.fields`); optional `requiresRequestId`.
 - Optional `boardActions[].column` binds an action to a Watch column (`analysis` | `review`) so the shell mounts Add / Another there. Optional `fields[].when` shows/requires a field only when sibling values match (e.g. URL vs Jira #, or URL vs repo + PR #).

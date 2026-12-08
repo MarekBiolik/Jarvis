@@ -1,6 +1,6 @@
 import { Idiomorph } from "./vendor/idiomorph.esm.js";
 import { escapeHtml, renderMarkdown } from "./lib/chat-markdown.js";
-import { lanesHeader, lanesThread } from "./lib/chat-lanes.js";
+import { lanesHeader, lanesStatusBar, lanesThread } from "./lib/chat-lanes.js";
 import {
   computeStickToBottom,
   countPasteLines,
@@ -461,6 +461,7 @@ export function renderChat(model) {
             <button type="submit" ${canSend ? "" : "disabled"}>Send</button>
           </div>
         </form>
+        ${lanesStatusBar(model)}
         ${simulationBlock(model)}
       </section>
     </div>`;
@@ -471,9 +472,6 @@ export function renderChat(model) {
   const area = root.querySelector("textarea[name='text']");
   if (area) area.value = ui.draft;
   syncHistoryDom(root);
-
-  const createTier = root.querySelector("[data-chat-create-tier]");
-  if (createTier) createTier.value = ui.createTier;
 
   if (ui.focusDecisionId) {
     const card = root.querySelector(
@@ -547,8 +545,10 @@ export function bindChatView(root, handlers) {
   });
   el.addEventListener("change", (event) => {
     if (event.target.closest?.(".chat-decide-card")) captureDecisionDrafts();
-    if (event.target.matches?.("[data-chat-create-tier]")) ui.createTier = event.target.value;
-    if (event.target.matches?.("[data-chat-tier]")) void handlers.setTier?.(event.target.value);
+    if (event.target.matches?.("[data-chat-tier]")) {
+      ui.createTier = event.target.value;
+      void handlers.setTier?.(event.target.value);
+    }
   });
 
   el.addEventListener("paste", (event) => {

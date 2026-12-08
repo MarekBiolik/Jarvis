@@ -218,6 +218,14 @@
         },
         "project": { "type": "string" },
         "repository": { "type": "string" },
+        "worktree": {
+          "type": "string",
+          "description": "Optional working tree path or label for chat status."
+        },
+        "agent": {
+          "type": "string",
+          "description": "Optional agent display name for chat status."
+        },
         "jira_url": { "type": ["string", "null"], "format": "uri" },
         "pr": { "type": ["string", "null"], "format": "uri" },
         "prState": {

@@ -69,19 +69,8 @@ function sessionHistory(model, { menuOpen = false } = {}) {
 
 export function lanesHeader(ctx) {
   const history = sessionHistory(ctx.model, { menuOpen: Boolean(ctx.historyOpen) });
-  const create = ctx.model.capabilities?.createSession
-    ? `<label>New session tier <select data-chat-create-tier>
-         <option value="standard">Standard</option><option value="high">High</option>
-       </select></label><button type="button" data-chat-create>Create session</button>`
-    : "";
   const resume = ctx.model.capabilities?.resumeSession
     ? `<button type="button" data-chat-resume>Resume session</button>`
-    : "";
-  const tier = ctx.model.session?.backend === "sdk" && ctx.model.tier
-    ? `<label>Fusion tier <select data-chat-tier ${ctx.model.status === "ready" ? "" : "disabled"}>
-         <option value="standard" ${(ctx.model.tier.pending ?? ctx.model.tier.activating ?? ctx.model.tier.effective) === "standard" ? "selected" : ""}>Standard</option>
-         <option value="high" ${(ctx.model.tier.pending ?? ctx.model.tier.activating ?? ctx.model.tier.effective) === "high" ? "selected" : ""}>High</option>
-       </select></label>${ctx.model.tier.error ? `<p role="alert">${escapeHtml(ctx.model.tier.error)}</p>` : ""}`
     : "";
   return `<header class="chat-head msg-head msg-head-lanes">
     <div>
@@ -90,10 +79,51 @@ export function lanesHeader(ctx) {
     </div>
     <div class="msg-side">
       <span class="msg-phase" style="color:${ctx.tone}">${escapeHtml(ctx.state)} · ${escapeHtml(ctx.phase)}</span>
-      <div class="msg-side-tools">${history}${tier}${create}${resume}</div>
+      <div class="msg-side-tools">${history}${resume}</div>
     </div>
     ${ctx.deferred || ""}${ctx.conn || ""}
   </header>`;
+}
+
+function statusWorktree(model) {
+  const label = model.target?.worktree || model.target?.repository;
+  if (!label) return "";
+  return `<span class="chat-status-worktree" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`;
+}
+
+function statusAgent(model) {
+  const label =
+    model.target?.agent ||
+    (model.session?.backend === "sdk" ? "Copilot" : model.session ? "Agent" : "");
+  if (!label) return "";
+  return `<span class="chat-status-agent">${escapeHtml(label)}</span>`;
+}
+
+function statusTier(model) {
+  if (!(model.session?.backend === "sdk" && model.tier)) return "";
+  const current = model.tier.pending ?? model.tier.activating ?? model.tier.effective ?? "standard";
+  const disabled = model.status === "ready" ? "" : "disabled";
+  return `<label class="chat-status-tier">
+    <span class="chat-status-tier-prefix">Copilot Fusion</span>
+    <span class="chat-status-tier-sep" aria-hidden="true">|</span>
+    <select data-chat-tier ${disabled}>
+      <option value="standard" ${current === "standard" ? "selected" : ""}>Standard</option>
+      <option value="high" ${current === "high" ? "selected" : ""}>High</option>
+    </select>
+  </label>${model.tier.error ? `<p class="chat-status-tier-error" role="alert">${escapeHtml(model.tier.error)}</p>` : ""}`;
+}
+
+/** Bottom strip: worktree, agent, fusion tier, New session. */
+export function lanesStatusBar(model) {
+  const create = model.capabilities?.createSession
+    ? `<button type="button" class="chat-status-new" data-chat-create>New</button>`
+    : "";
+  const meta = `${statusWorktree(model)}${statusAgent(model)}${statusTier(model)}`;
+  if (!meta && !create) return "";
+  return `<div class="chat-status-bar">
+    <div class="chat-status-meta">${meta}</div>
+    ${create}
+  </div>`;
 }
 
 function lanesBubble(msg, follow) {
