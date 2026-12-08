@@ -529,9 +529,9 @@ test("Board host fixtures: gates, watch, stale, resume, chatUrl, no write on sta
     await httpPostJson(`http://127.0.0.1:${port}/api/fixture/board-ok`);
     const directChat = "/chat?key=board%2FPROJ-123%2Fdocs";
     await cdp.evaluate(`location.assign(${JSON.stringify(directChat)})`);
-    await waitFor(() => cdp.evaluate(`location.pathname === '/chat' && !!document.querySelector('[data-chat-session="session-b"]')`));
+    await waitFor(() => cdp.evaluate(`location.pathname === '/chat' && !!document.querySelector('#chat-thread') && document.body.textContent.includes('Second subtask session')`));
     await cdp.evaluate(`location.reload()`);
-    await waitFor(() => cdp.evaluate(`location.pathname === '/chat' && !!document.querySelector('[data-chat-session="session-b"]')`));
+    await waitFor(() => cdp.evaluate(`location.pathname === '/chat' && !!document.querySelector('#chat-thread') && document.body.textContent.includes('Second subtask session')`));
 
     // Restore board, then chatUrl handoff with built-in chat off.
     await httpPostJson(`http://127.0.0.1:${port}/api/fixture/chat-off`);
@@ -598,6 +598,8 @@ test("Board host fixtures: gates, watch, stale, resume, chatUrl, no write on sta
         respondDecision: async payload => calls.push(payload), sendMessage: async () => false,
         rerender: () => renderChat(model)});
       renderChat(model);
+      const noSelect = root.querySelectorAll('.chat-decide-card select').length === 0;
+      const tileCount = root.querySelectorAll('[data-field-tile]').length;
       let input = root.querySelector('textarea[name=text]');
       input.value = 'unsent';
       input.dispatchEvent(new Event('input', {bubbles:true}));
@@ -606,8 +608,8 @@ test("Board host fixtures: gates, watch, stale, resume, chatUrl, no write on sta
       renderChat(model);
       input = root.querySelector('textarea[name=text]');
       const focused = document.activeElement === input && input.selectionStart === 3 && input.value === 'unsent';
-      root.querySelector('select[name=choice]').value = 'x';
-      root.querySelector('select[name=flag]').value = 'false';
+      root.querySelector('[data-field-tile][data-value=x]').click();
+      root.querySelector('[data-field-tile][data-value=false]').click();
       root.querySelector('input[name=number]').value = '42';
       root.querySelector('input[name=multi]').checked = true;
       root.querySelector('[data-decide-form]').click();
@@ -615,10 +617,12 @@ test("Board host fixtures: gates, watch, stale, resume, chatUrl, no write on sta
       root.querySelector('[data-chat-form]').requestSubmit();
       await new Promise(resolve => setTimeout(resolve, 0));
       const preserved = root.querySelector('textarea[name=text]').value === 'unsent';
-      model = {...model, draftKey:'card-b', session:{...model.session,id:'s2'}, decisions:[]};
+      model = {...model, draftKey:'card-b', session:{...model.session,id:'s2'}, decisions:[],
+        hostSessions:[{id:'s2'},{id:'old-1'},{id:'old-2'}]};
       renderChat(model);
       const isolated = root.querySelector('textarea[name=text]').value === '';
-      model = {...model, draftKey:'card-a', session:{...model.session,id:'s'}};
+      const historyBadge = root.querySelector('.msg-history-badge')?.textContent === '2';
+      model = {...model, draftKey:'card-a', session:{...model.session,id:'s'}, hostSessions:[]};
       renderChat(model);
       const restored = root.querySelector('textarea[name=text]').value === 'unsent';
       const {eventsToMessages} = await import('/lib/sdk-chat-map.js');
@@ -629,10 +633,11 @@ test("Board host fixtures: gates, watch, stale, resume, chatUrl, no write on sta
       ])};
       renderChat(model);
       const bubbles = [...root.querySelectorAll('.msg-bubble')].map(el => el.textContent.trim());
-      return {focused,preserved,isolated,restored,calls,bubbles};
+      return {focused,preserved,isolated,restored,calls,bubbles,noSelect,tileCount,historyBadge};
     })()`);
     assert.deepEqual(chatUi, {
       focused: true, preserved: true, isolated: true, restored: true,
+      noSelect: true, tileCount: 3, historyBadge: true,
       calls: [{requestId: "q", sessionId: "s", generation: "1", accept: true,
         fields: {choice: "x", flag: false, number: 42, multi: ["a"]}}],
       bubbles: ["Agent · Question · ok\n    What should I do?", "You\n    Choose the first option"],

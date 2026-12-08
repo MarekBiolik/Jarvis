@@ -1,5 +1,12 @@
+import { Idiomorph } from "./vendor/idiomorph.esm.js";
 import { escapeHtml, renderMarkdown } from "./lib/chat-markdown.js";
 import { lanesHeader, lanesThread } from "./lib/chat-lanes.js";
+import {
+  computeStickToBottom,
+  countPasteLines,
+  flattenComposerParts,
+  shouldCollapsePaste,
+} from "./lib/chat-ui.js";
 
 const HUD_TONE = {
   hold: "#00B4FF",
@@ -16,10 +23,11 @@ const HUD_TONE = {
   loading: "#7E7E7E",
 };
 
-/** @type {{ draft: string, stickToBottom: boolean, showDebug: boolean, decisionError: object|null, focusDecisionId: string|null, decisionDrafts: Record<string, Record<string, string>> }} */
+/** @type {object} */
 const ui = {
   draft: "",
   stickToBottom: true,
+  suppressScrollCapture: false,
   showDebug: false,
   decisionError: null,
   focusDecisionId: null,
@@ -29,9 +37,11 @@ const ui = {
   recoveryDraft: "",
   composerKey: null,
   composerDrafts: new Map(),
+  pasteChips: [],
   decisionScope: null,
   /** Field values keyed by requestId — survives decision card re-renders. */
   decisionDrafts: {},
+  historyOpen: false,
 };
 
 function statusLabel(model) {
@@ -47,29 +57,44 @@ function statusLabel(model) {
   return "ready";
 }
 
+function tileButtons(name, options, value, disabled) {
+  const dis = disabled ? "disabled" : "";
+  const tiles = options
+    .map((o) => {
+      const oid = String(o.id ?? o);
+      const label = escapeHtml(o.label ?? o);
+      const pressed = String(value) === oid ? "true" : "false";
+      return `<button type="button" class="chat-decide-tile" data-field-tile="${escapeHtml(name)}" data-value="${escapeHtml(oid)}" aria-pressed="${pressed}" ${dis}>${label}</button>`;
+    })
+    .join("");
+  return `<div class="chat-decide-tiles" role="group">${tiles}</div>
+    <input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value ?? "")}">`;
+}
+
 function fieldControl(f, draft = {}) {
   const id = escapeHtml(f.id);
   const type = String(f.type || "text");
   const value = draft[f.id] !== undefined ? draft[f.id] : f.value ?? "";
   if (type === "boolean") {
-    return `<label class="chat-decide-field">${escapeHtml(f.label ?? f.id)}<select name="${id}">
-      <option value="">Select…</option><option value="true" ${String(value) === "true" ? "selected" : ""}>Yes</option>
-      <option value="false" ${String(value) === "false" ? "selected" : ""}>No</option></select></label>`;
+    return `<div class="chat-decide-field"><span>${escapeHtml(f.label ?? f.id)}</span>${tileButtons(
+      f.id,
+      [
+        { id: "true", label: "Yes" },
+        { id: "false", label: "No" },
+      ],
+      value === true || value === false ? String(value) : value,
+      false,
+    )}</div>`;
   }
   if (type === "number" || type === "integer") {
     return `<label class="chat-decide-field">${escapeHtml(f.label ?? f.id)}<input type="number" step="${type === "integer" ? "1" : "any"}" name="${id}" value="${escapeHtml(value)}"></label>`;
   }
   if (type === "choice") {
-    const opts = (f.options ?? [])
-      .map(
-        (o) =>
-          `<option value="${escapeHtml(o.id ?? o)}" ${String(value) === String(o.id ?? o) ? "selected" : ""}>${escapeHtml(o.label ?? o)}</option>`,
-      )
-      .join("");
-    const custom = draft[`${f.id}:custom`] ?? (!f.options?.some((o) => String(o.id ?? o) === String(value)) ? value : "");
-    return `<label class="chat-decide-field">${escapeHtml(f.label ?? f.id)}<select name="${id}">
-      <option value="">Select…</option>${opts}</select></label>
-      <label class="chat-decide-field">Other answer<input data-custom-for="${id}" value="${escapeHtml(custom)}"></label>`;
+    const opts = (f.options ?? []).map((o) => ({ id: o.id ?? o, label: o.label ?? o }));
+    const matched = opts.some((o) => String(o.id) === String(value));
+    const custom = draft[`${f.id}:custom`] ?? (!matched && value !== "" && value != null ? value : "");
+    return `<div class="chat-decide-field"><span>${escapeHtml(f.label ?? f.id)}</span>${tileButtons(f.id, opts, matched ? value : "", false)}
+      <label class="chat-decide-field">Other answer<input data-custom-for="${id}" value="${escapeHtml(custom)}"></label></div>`;
   }
   if (type === "multi") {
     const opts = (f.options ?? [])
@@ -206,16 +231,30 @@ function simulationBlock(model) {
     </div>`;
 }
 
+function pasteChipsHtml() {
+  if (!ui.pasteChips.length) return "";
+  return `<div class="chat-paste-chips" aria-label="Pastes">
+    ${ui.pasteChips
+      .map(
+        (chip) => `<div class="chat-paste-chip" data-paste-id="${escapeHtml(chip.id)}">
+      <button type="button" class="chat-paste-chip-toggle" data-paste-toggle="${escapeHtml(chip.id)}" aria-expanded="${chip.open ? "true" : "false"}">
+        Pasted text · ${countPasteLines(chip.text)} lines
+      </button>
+      <button type="button" class="chat-paste-chip-remove" data-paste-remove="${escapeHtml(chip.id)}" aria-label="Remove paste">×</button>
+      ${chip.open ? `<pre class="chat-paste-chip-body">${escapeHtml(chip.text)}</pre>` : ""}
+    </div>`,
+      )
+      .join("")}
+  </div>`;
+}
+
 /** Pure: keep typed draft across re-renders. */
 export function mergeComposerDraft(previousDraft, textareaValue) {
   if (textareaValue == null) return previousDraft;
   return String(textareaValue);
 }
 
-/** Pure: stay pinned to bottom only when the reader is already near it. */
-export function computeStickToBottom(distanceFromBottom, threshold = 48) {
-  return Number(distanceFromBottom) < threshold;
-}
+export { computeStickToBottom, flattenComposerParts, shouldCollapsePaste };
 
 function captureDraft() {
   const area = document.querySelector("#view-chat textarea[name='text']");
@@ -233,10 +272,11 @@ function captureDecisionDrafts() {
       if (input.type === "checkbox") {
         if (input.value && input.value !== "on") {
           if (!Array.isArray(draft[input.name])) draft[input.name] = [];
-          // Rebuild multi on each capture from checked boxes only when finishing card.
         } else {
           draft[input.name] = Boolean(input.checked);
         }
+      } else if (input.type === "hidden" || input.tagName === "SELECT" || input.type === "text" || input.type === "number" || input.tagName === "TEXTAREA") {
+        draft[input.name] = input.value;
       } else {
         draft[input.name] = input.value;
       }
@@ -244,7 +284,6 @@ function captureDecisionDrafts() {
     for (const input of card.querySelectorAll("input[data-custom-for]")) {
       draft[`${input.dataset.customFor}:custom`] = input.value;
     }
-    // Multi-checkbox groups: collect checked values.
     const multiNames = new Set();
     for (const input of card.querySelectorAll('input[type="checkbox"][name]')) {
       if (input.value && input.value !== "on") multiNames.add(input.name);
@@ -259,10 +298,39 @@ function captureDecisionDrafts() {
 }
 
 function captureScroll() {
+  if (ui.suppressScrollCapture) return;
   const box = document.querySelector("#view-chat .thread");
   if (!box) return;
   const dist = box.scrollHeight - box.scrollTop - box.clientHeight;
   ui.stickToBottom = computeStickToBottom(dist);
+}
+
+function morphKey(node) {
+  if (!(node instanceof Element)) return null;
+  return node.id || node.getAttribute("data-msg") || null;
+}
+
+function applyChatDom(root, html) {
+  ui.suppressScrollCapture = true;
+  const stuck = ui.stickToBottom;
+  const hadChat = Boolean(root.querySelector(".chat"));
+  if (hadChat) {
+    Idiomorph.morph(root, html, {
+      morphStyle: "innerHTML",
+      getNodeKey: morphKey,
+    });
+  } else {
+    root.innerHTML = html;
+  }
+  const box = root.querySelector(".thread");
+  const finish = () => {
+    if (box && stuck) {
+      box.scrollTop = box.scrollHeight;
+      ui.stickToBottom = true;
+    }
+    ui.suppressScrollCapture = false;
+  };
+  requestAnimationFrame(finish);
 }
 
 /**
@@ -289,9 +357,13 @@ export function renderChat(model) {
   const scope = JSON.stringify([model.draftKey, model.session?.id, model.session?.generation]);
   const previousScope = ui.composerKey;
   if (previousScope !== scope) {
-    if (previousScope !== null) ui.composerDrafts.set(previousScope, ui.draft);
+    if (previousScope !== null) {
+      ui.composerDrafts.set(previousScope, ui.draft);
+    }
     ui.composerKey = scope;
     ui.draft = ui.composerDrafts.get(scope) ?? "";
+    ui.pasteChips = [];
+    ui.historyOpen = false;
   }
   if (ui.decisionScope !== scope) {
     ui.decisionDrafts = {};
@@ -303,7 +375,6 @@ export function renderChat(model) {
   const recoveryId = model.recovery ? `${model.draftKey}:${model.recovery.id}:${model.recovery.generation ?? ""}` : null;
   if (ui.recoveryId !== recoveryId) ui.recoveryDraft = "";
   ui.recoveryId = recoveryId;
-  // Drop drafts for decisions that are gone.
   const liveIds = new Set((model.decisions ?? []).map((d) => d.requestId));
   for (const id of Object.keys(ui.decisionDrafts)) {
     if (!liveIds.has(id)) delete ui.decisionDrafts[id];
@@ -341,7 +412,6 @@ export function renderChat(model) {
     }</p>`;
 
   const readOnly = model.status === "readonly" || model.session?.readOnly;
-  // Block composer/decisions until the session is writable (SDK: after ready).
   const writeBlocked = new Set([
     "loading",
     "connecting",
@@ -374,28 +444,36 @@ export function renderChat(model) {
     tone,
     deferred,
     conn,
-    debugOn: ui.showDebug,
+    historyOpen: ui.historyOpen,
   });
-  root.innerHTML = `
+  const html = `
     <div class="chat chat-layout-column chat-style-lanes chat-bubble-solid">
       <section class="chat-panel">
         ${header}
-        <div class="thread" tabindex="0">${older}<div class="thread-messages">${threadBody}</div></div>
+        <div class="thread" id="chat-thread" tabindex="0">${older}<div class="thread-messages">${threadBody}</div></div>
         ${responding}
         ${decisions ? `<div class="chat-decide">${decisions}</div>` : ""}
         ${recovery}
         <form class="chat-form" data-chat-form>
-          <textarea name="text" rows="2" placeholder="Message the session…" ${canSend ? "" : "disabled"}>${escapeHtml(ui.draft)}</textarea>
-          <button type="submit" ${canSend ? "" : "disabled"}>Send</button>
+          ${pasteChipsHtml()}
+          <div class="chat-form-row">
+            <textarea name="text" rows="2" placeholder="Message the session…" ${canSend ? "" : "disabled"}>${escapeHtml(ui.draft)}</textarea>
+            <button type="submit" ${canSend ? "" : "disabled"}>Send</button>
+          </div>
         </form>
         ${simulationBlock(model)}
       </section>
     </div>`;
 
-  const box = root.querySelector(".thread");
+  applyChatDom(root, html);
+
+  // Composer / history state are authoritative over any preserved morph value.
+  const area = root.querySelector("textarea[name='text']");
+  if (area) area.value = ui.draft;
+  syncHistoryDom(root);
+
   const createTier = root.querySelector("[data-chat-create-tier]");
   if (createTier) createTier.value = ui.createTier;
-  if (box && ui.stickToBottom) box.scrollTop = box.scrollHeight;
 
   if (ui.focusDecisionId) {
     const card = root.querySelector(
@@ -441,6 +519,16 @@ export function clearDecisionError() {
   ui.decisionError = null;
 }
 
+function syncHistoryDom(root = document.getElementById("view-chat")) {
+  const wrap = root?.querySelector(".msg-history");
+  if (!wrap) return;
+  const menu = wrap.querySelector(".msg-history-menu");
+  const toggle = wrap.querySelector("[data-chat-history-toggle]");
+  wrap.classList.toggle("open", ui.historyOpen);
+  if (menu) menu.hidden = !ui.historyOpen;
+  toggle?.setAttribute("aria-expanded", ui.historyOpen ? "true" : "false");
+}
+
 export function bindChatView(root, handlers) {
   const el = root || document.getElementById("view-chat");
   if (!el || el.dataset.chatBound === "1") return;
@@ -463,7 +551,29 @@ export function bindChatView(root, handlers) {
     if (event.target.matches?.("[data-chat-tier]")) void handlers.setTier?.(event.target.value);
   });
 
+  el.addEventListener("paste", (event) => {
+    const area = event.target.closest?.("textarea[name='text']");
+    if (!area || area.disabled) return;
+    const text = event.clipboardData?.getData("text/plain");
+    if (!shouldCollapsePaste(text)) return;
+    event.preventDefault();
+    ui.pasteChips = [
+      ...ui.pasteChips,
+      { id: `paste-${Date.now()}-${ui.pasteChips.length}`, text: String(text), open: false },
+    ];
+    handlers.rerender?.();
+  });
+
+  function setHistoryOpen(open) {
+    ui.historyOpen = Boolean(open);
+    syncHistoryDom(el);
+  }
+
   el.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && ui.historyOpen) {
+      setHistoryOpen(false);
+      return;
+    }
     const area = event.target.closest("textarea[name='text']");
     if (!area) return;
     if (event.key === "Enter" && !event.shiftKey) {
@@ -483,27 +593,83 @@ export function bindChatView(root, handlers) {
     const form = event.target.closest("form[data-chat-form]");
     if (!form) return;
     event.preventDefault();
-    const text = String(new FormData(form).get("text") || "").trim();
+    const draft = form.querySelector("textarea[name='text']")?.value ?? ui.draft;
+    const text = flattenComposerParts(draft, ui.pasteChips).trim();
     if (!text) return;
     const key = ui.composerKey;
-    const draft = form.querySelector("textarea[name='text']")?.value;
     if (await handlers.sendMessage?.(text)) {
-      if (ui.composerKey === key && ui.draft === draft) {
+      if (ui.composerKey === key) {
         ui.draft = "";
+        ui.pasteChips = [];
         const area = el.querySelector("textarea[name='text']");
-        if (area && area.value === draft) area.value = "";
-      } else if (ui.composerKey !== key && ui.composerDrafts.get(key) === draft) {
+        if (area) area.value = "";
+        handlers.rerender?.();
+      } else if (ui.composerDrafts.get(key) === draft) {
         ui.composerDrafts.set(key, "");
       }
     }
   });
 
+  document.addEventListener("pointerdown", (event) => {
+    if (!ui.historyOpen) return;
+    if (event.target.closest?.(".msg-history")) return;
+    setHistoryOpen(false);
+  }, true);
+
   el.addEventListener("click", async (event) => {
-    if (event.target.closest("[data-toggle-debug]")) {
-      ui.showDebug = !ui.showDebug;
+    const copyBtn = event.target.closest("[data-md-copy]");
+    if (copyBtn) {
+      const wrap = copyBtn.closest(".md-code-wrap, .md-code-fold");
+      const code = wrap?.querySelector("pre code, pre.md-diff")?.textContent ?? "";
+      try {
+        await navigator.clipboard.writeText(code);
+        copyBtn.textContent = "Copied";
+        setTimeout(() => {
+          if (copyBtn.isConnected) copyBtn.textContent = "Copy";
+        }, 1200);
+      } catch {
+        copyBtn.textContent = "Failed";
+      }
+      return;
+    }
+
+    if (event.target.closest("[data-chat-history-toggle]")) {
+      event.preventDefault();
+      event.stopPropagation();
+      setHistoryOpen(!ui.historyOpen);
+      return;
+    }
+
+    const pasteToggle = event.target.closest("[data-paste-toggle]");
+    if (pasteToggle) {
+      const id = pasteToggle.dataset.pasteToggle;
+      ui.pasteChips = ui.pasteChips.map((chip) =>
+        chip.id === id ? { ...chip, open: !chip.open } : chip,
+      );
       handlers.rerender?.();
       return;
     }
+    const pasteRemove = event.target.closest("[data-paste-remove]");
+    if (pasteRemove) {
+      ui.pasteChips = ui.pasteChips.filter((chip) => chip.id !== pasteRemove.dataset.pasteRemove);
+      handlers.rerender?.();
+      return;
+    }
+
+    const tile = event.target.closest("[data-field-tile]");
+    if (tile) {
+      const field = tile.dataset.fieldTile;
+      const value = tile.dataset.value;
+      const card = tile.closest(".chat-decide-card");
+      const hidden = card?.querySelector(`input[type="hidden"][name="${CSS.escape(field)}"]`);
+      if (hidden) hidden.value = value;
+      for (const btn of card?.querySelectorAll(`[data-field-tile="${CSS.escape(field)}"]`) ?? []) {
+        btn.setAttribute("aria-pressed", String(btn === tile));
+      }
+      captureDecisionDrafts();
+      return;
+    }
+
     if (event.target.closest("[data-chat-reconnect]")) {
       await handlers.reconnect?.();
       return;
@@ -525,6 +691,7 @@ export function bindChatView(root, handlers) {
     }
     const sessionBtn = event.target.closest("[data-chat-session]");
     if (sessionBtn) {
+      ui.historyOpen = false;
       await handlers.selectSession?.(sessionBtn.dataset.chatSession);
       return;
     }
@@ -581,6 +748,11 @@ export function bindChatView(root, handlers) {
             if (input.value !== "") {
               if (!input.validity.valid || !Number.isFinite(input.valueAsNumber)) return invalid("Enter a valid number.");
               fields[input.name] = input.valueAsNumber;
+            }
+          } else if (input.type === "hidden") {
+            if (input.value !== "") {
+              const field = definition?.fields?.find((f) => f.id === input.name);
+              fields[input.name] = field?.type === "boolean" ? input.value === "true" : input.value;
             }
           } else {
             const field = definition?.fields?.find((f) => f.id === input.name);
