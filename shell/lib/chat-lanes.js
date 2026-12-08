@@ -88,7 +88,7 @@ export function lanesHeader(ctx) {
 function statusWorktree(model) {
   const label = model.target?.worktree || model.target?.repository;
   if (!label) return "";
-  return `<span class="chat-status-worktree" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`;
+  return `<span class="chat-composer-tab worktree" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`;
 }
 
 function statusAgent(model) {
@@ -96,34 +96,38 @@ function statusAgent(model) {
     model.target?.agent ||
     (model.session?.backend === "sdk" ? "Copilot" : model.session ? "Agent" : "");
   if (!label) return "";
-  return `<span class="chat-status-agent">${escapeHtml(label)}</span>`;
+  return `<span class="chat-composer-tab agent" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`;
 }
 
-function statusTier(model) {
+/** Tabs stuck on top of the composer shell (worktree + selected agent). */
+export function composerTabs(model) {
+  const tabs = `${statusWorktree(model)}${statusAgent(model)}`;
+  return tabs ? `<div class="chat-composer-tabs">${tabs}</div>` : "";
+}
+
+/** Fusion tier meta inside the composer shell. */
+export function composerTier(model) {
   if (!(model.session?.backend === "sdk" && model.tier)) return "";
   const current = model.tier.pending ?? model.tier.activating ?? model.tier.effective ?? "standard";
   const disabled = model.status === "ready" ? "" : "disabled";
-  return `<label class="chat-status-tier">
-    <span class="chat-status-tier-prefix">Copilot Fusion</span>
-    <span class="chat-status-tier-sep" aria-hidden="true">|</span>
-    <select data-chat-tier ${disabled}>
-      <option value="standard" ${current === "standard" ? "selected" : ""}>Standard</option>
-      <option value="high" ${current === "high" ? "selected" : ""}>High</option>
-    </select>
-  </label>${model.tier.error ? `<p class="chat-status-tier-error" role="alert">${escapeHtml(model.tier.error)}</p>` : ""}`;
+  return `<div class="chat-composer-meta">
+    <label class="chat-composer-tier">
+      <span class="chat-composer-tier-prefix">Copilot Fusion</span>
+      <span class="chat-composer-tier-sep" aria-hidden="true">|</span>
+      <select data-chat-tier ${disabled}>
+        <option value="standard" ${current === "standard" ? "selected" : ""}>Standard</option>
+        <option value="high" ${current === "high" ? "selected" : ""}>High</option>
+      </select>
+    </label>
+    ${model.tier.error ? `<p class="chat-composer-tier-error" role="alert">${escapeHtml(model.tier.error)}</p>` : ""}
+  </div>`;
 }
 
-/** Bottom strip: worktree, agent, fusion tier, New session. */
-export function lanesStatusBar(model) {
-  const create = model.capabilities?.createSession
-    ? `<button type="button" class="chat-status-new" data-chat-create>New</button>`
+/** New session control — lives under Send, outside the shell. */
+export function composerNew(model) {
+  return model.capabilities?.createSession
+    ? `<button type="button" class="chat-composer-new" data-chat-create>New</button>`
     : "";
-  const meta = `${statusWorktree(model)}${statusAgent(model)}${statusTier(model)}`;
-  if (!meta && !create) return "";
-  return `<div class="chat-status-bar">
-    <div class="chat-status-meta">${meta}</div>
-    ${create}
-  </div>`;
 }
 
 function lanesBubble(msg, follow) {

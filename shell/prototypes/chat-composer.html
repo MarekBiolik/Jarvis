@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POC · Chat composer · tab worktree</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: #10141c;
+      --line: rgba(255, 255, 255, 0.14);
+      --g100: #d7dde8;
+      --g200: #b8bec9;
+      --g300: #8b93a3;
+      --g500: #5c6575;
+      --g700: #2a3140;
+      --white: #f3f5f8;
+      --accent: #59cef8;
+      --violet: #9b7bff;
+      --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      --sans: "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 50% 100%, rgba(89, 206, 248, 0.08), transparent 55%),
+        var(--bg);
+      color: var(--white);
+      font: 400 14px/1.4 var(--sans);
+    }
+    .frame {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 20px 16px 120px;
+    }
+    .note {
+      margin: 0 0 10px;
+      color: var(--g300);
+      font: 500 0.72rem/1.45 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .note strong { color: var(--accent); }
+    .blurb {
+      margin: 0 0 18px;
+      color: var(--g200);
+      font: 400 0.92rem/1.45 var(--sans);
+      max-width: 52rem;
+    }
+    .stage {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: linear-gradient(180deg, #121826 0%, #0b1020 100%);
+      min-height: 520px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .thread {
+      flex: 1;
+      padding: 18px 18px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: auto;
+    }
+    .bubble {
+      max-width: 78%;
+      padding: 10px 14px;
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,0.14);
+      color: var(--g100);
+      font: 400 0.92rem/1.4 var(--sans);
+    }
+    .bubble.you {
+      align-self: flex-end;
+      background: var(--accent);
+      color: #161616;
+      border: 0;
+    }
+    .bubble.agent { align-self: flex-start; }
+    .who {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--g500);
+      font: 500 0.68rem/1 var(--sans);
+    }
+    .bubble.you .who { color: rgba(0,0,0,0.55); }
+    .dock {
+      flex: none;
+      padding: 18px 14px 16px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      background: linear-gradient(to bottom, transparent, rgba(0,0,0,0.22));
+    }
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(16, 20, 28, 0.92);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+    .switcher button {
+      height: 32px;
+      min-width: 32px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--g700);
+      background: transparent;
+      color: var(--g100);
+      cursor: pointer;
+      font: 500 0.75rem/1 var(--mono);
+    }
+    .switcher #label {
+      min-width: 14rem;
+      text-align: center;
+      color: var(--accent);
+      font: 600 0.72rem/1 var(--mono);
+      letter-spacing: 0.06em;
+    }
+
+    textarea {
+      width: 100%;
+      resize: none;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: var(--white);
+      font: 400 0.95rem/1.45 var(--sans);
+      padding: 0;
+      min-height: 52px;
+    }
+    textarea::placeholder { color: var(--g500); }
+
+    .send {
+      height: 36px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #12161f;
+      cursor: pointer;
+      font: 600 0.85rem/1 var(--sans);
+      white-space: nowrap;
+    }
+    .send:hover { filter: brightness(1.05); }
+
+    .new-btn {
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--g700);
+      background: transparent;
+      color: var(--g100);
+      cursor: pointer;
+      font: 500 0.72rem/1 var(--mono);
+    }
+    .new-btn:hover { color: var(--white); background: rgba(255,255,255,0.05); }
+
+    .meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      color: var(--g300);
+      font: 500 0.72rem/1 var(--mono);
+    }
+    .meta select {
+      height: 24px;
+      border: 0;
+      background: transparent;
+      color: var(--g100);
+      font: inherit;
+      cursor: pointer;
+      padding: 0 2px 0 0;
+    }
+    .meta .sep { opacity: 0.45; }
+
+    /* tabs stuck on top-left of composer */
+    .wrap {
+      position: relative;
+      padding-top: 26px;
+    }
+    .tabs {
+      position: absolute;
+      top: 0;
+      left: 12px;
+      z-index: 2;
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      max-width: calc(100% - 24px);
+    }
+    .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 16rem;
+      height: 28px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-bottom: 0;
+      border-radius: 10px 10px 0 0;
+      background: #141a24;
+      font: 500 0.72rem/1 var(--mono);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tab.worktree {
+      color: #d7ccff;
+      background: color-mix(in srgb, var(--violet) 18%, #141a24);
+    }
+    .tab.agent {
+      color: #b8eefc;
+      background: color-mix(in srgb, var(--accent) 22%, #141a24);
+    }
+    .tab svg { width: 13px; height: 13px; flex: none; }
+    .composer {
+      position: relative;
+      z-index: 1;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #0e131c;
+      padding: 12px 12px 10px;
+      display: grid;
+      gap: 10px;
+    }
+    .composer:focus-within {
+      border-color: rgba(89, 206, 248, 0.5);
+    }
+
+    /* ── E · bubble + outside Send/New stack (like Jarvis) ── */
+    .v-e .row {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+    }
+    .v-e .wrap {
+      flex: 1;
+      min-width: 0;
+    }
+    .v-e .composer {
+      display: grid;
+      gap: 10px;
+      padding: 12px 14px 10px;
+      border-radius: 16px;
+    }
+    .v-e textarea { min-height: 64px; }
+    .v-e .toolbar {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+    .v-e .side {
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      padding-bottom: 2px;
+    }
+    .v-e .side .send {
+      height: 44px;
+      min-width: 5.5rem;
+      padding: 0 16px;
+      font: 500 0.8rem/1 var(--mono);
+    }
+    .v-e .side .new-btn {
+      width: 100%;
+      text-align: center;
+    }
+
+    /* ── F · New tucked under Send, both in footer corner ── */
+    .v-f .toolbar {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+    }
+    .v-f .toolbar .meta { flex: 1; padding-bottom: 8px; }
+    .v-f .actions {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 5px;
+    }
+    .v-f .actions .send { min-width: 5.5rem; }
+    .v-f .actions .new-btn { min-width: 5.5rem; }
+
+    /* ── G · New as tiny caption under Send (text link) ── */
+    .v-g .composer {
+      grid-template-columns: 1fr auto;
+      align-items: end;
+      gap: 8px 14px;
+    }
+    .v-g textarea { grid-column: 1 / -1; }
+    .v-g .toolbar {
+      grid-column: 1;
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+    .v-g .actions {
+      grid-column: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .v-g .actions .new-link {
+      border: 0;
+      background: transparent;
+      color: var(--g300);
+      cursor: pointer;
+      font: 500 0.68rem/1 var(--mono);
+      padding: 2px 4px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .v-g .actions .new-link:hover { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="note">POC · Tab worktree · <strong id="note-key">E</strong></p>
+    <p class="blurb" id="blurb"></p>
+    <div class="stage" id="stage"></div>
+  </div>
+
+  <div class="switcher" role="group" aria-label="Prototype variant">
+    <button type="button" id="prev" aria-label="Previous variant">←</button>
+    <span id="label">E</span>
+    <button type="button" id="next" aria-label="Next variant">→</button>
+  </div>
+
+  <script>
+    const ICO = {
+      folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h6l2 2h10v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>`,
+      bot: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="8" width="14" height="10" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M8 20h8"/></svg>`,
+    };
+
+    const thread = `
+      <div class="thread">
+        <div class="bubble you"><span class="who">You</span>Header row yes. Columns: date, user.</div>
+        <div class="bubble agent"><span class="who">Agent · Copilot</span>Understood. Next I will ask you to pick the format, then confirm the output path.</div>
+      </div>`;
+
+    function tierSelect(val = "standard") {
+      return `<select aria-label="Fusion tier">
+        <option value="standard" ${val === "standard" ? "selected" : ""}>Standard</option>
+        <option value="high" ${val === "high" ? "selected" : ""}>High</option>
+      </select>`;
+    }
+
+    function topTabs(agent = "Copilot") {
+      return `<div class="tabs">
+        <span class="tab worktree" title="E:\\Work\\repo-a">${ICO.folder} E:\\Work\\repo-a</span>
+        <span class="tab agent" title="${agent}">${ICO.bot} ${agent}</span>
+      </div>`;
+    }
+
+    function fusionMeta() {
+      return `<div class="meta">
+        <span>Copilot Fusion</span>
+        <span class="sep">|</span>
+        ${tierSelect()}
+      </div>`;
+    }
+
+    function variantE() {
+      return `${thread}
+      <div class="dock">
+        <div class="row">
+          <div class="wrap">
+            ${topTabs("Copilot")}
+            <div class="composer">
+              <textarea rows="3" placeholder="Message the session…"></textarea>
+              <div class="toolbar">${fusionMeta()}</div>
+            </div>
+          </div>
+          <div class="side">
+            <button type="button" class="send">Send</button>
+            <button type="button" class="new-btn">New</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    function variantF() {
+      return `${thread}
+      <div class="dock">
+        <div class="wrap">
+          ${topTabs("Copilot")}
+          <div class="composer">
+            <textarea rows="3" placeholder="Message the session…"></textarea>
+            <div class="toolbar">
+              ${fusionMeta()}
+              <div class="actions">
+                <button type="button" class="send">Send</button>
+                <button type="button" class="new-btn">New</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    function variantG() {
+      return `${thread}
+      <div class="dock">
+        <div class="wrap">
+          ${topTabs("Copilot")}
+          <div class="composer">
+            <textarea rows="3" placeholder="Message the session…"></textarea>
+            <div class="toolbar">${fusionMeta()}</div>
+            <div class="actions">
+              <button type="button" class="send">Send</button>
+              <button type="button" class="new-link">New</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    const VARIANTS = {
+      E: {
+        title: "E · Outside actions",
+        blurb: "Worktree i agent jako osobne zakładki u góry dymka. Fusion w środku na dole. Send i New poza dymkiem — New pod Send.",
+        render: variantE,
+        cls: "v-e",
+      },
+      F: {
+        title: "F · Footer stack",
+        blurb: "Jak C: tekst + dolny pasek. Worktree przyklejony od góry. Send i New spięte w prawym rogu toolbara (New pod Send).",
+        render: variantF,
+        cls: "v-f",
+      },
+      G: {
+        title: "G · Caption New",
+        blurb: "To samo tab + C-meta. Send owal jak dziś; New to mały podpis pod przyciskiem, bez drugiej ramki.",
+        render: variantG,
+        cls: "v-g",
+      },
+    };
+    const ORDER = ["E", "F", "G"];
+
+    function params() { return new URLSearchParams(location.search); }
+    function currentKey() {
+      const k = (params().get("variant") || "E").toUpperCase();
+      return ORDER.includes(k) ? k : "E";
+    }
+    function setKey(key) {
+      const url = new URL(location.href);
+      url.searchParams.set("variant", key);
+      history.replaceState(null, "", url);
+    }
+    function render() {
+      const key = currentKey();
+      const v = VARIANTS[key];
+      document.getElementById("note-key").textContent = key;
+      document.getElementById("label").textContent = v.title;
+      document.getElementById("blurb").textContent = v.blurb;
+      const stage = document.getElementById("stage");
+      stage.className = "stage " + v.cls;
+      stage.innerHTML = v.render();
+    }
+    function step(dir) {
+      const i = ORDER.indexOf(currentKey());
+      const next = ORDER[(i + dir + ORDER.length) % ORDER.length];
+      setKey(next);
+      render();
+    }
+    document.getElementById("prev").addEventListener("click", () => step(-1));
+    document.getElementById("next").addEventListener("click", () => step(1));
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") step(-1);
+      if (e.key === "ArrowRight") step(1);
+    });
+    render();
+  </script>
+</body>
+</html>

@@ -1,6 +1,12 @@
 import { Idiomorph } from "./vendor/idiomorph.esm.js";
 import { escapeHtml, renderMarkdown } from "./lib/chat-markdown.js";
-import { lanesHeader, lanesStatusBar, lanesThread } from "./lib/chat-lanes.js";
+import {
+  composerNew,
+  composerTabs,
+  composerTier,
+  lanesHeader,
+  lanesThread,
+} from "./lib/chat-lanes.js";
 import {
   computeStickToBottom,
   countPasteLines,
@@ -457,11 +463,19 @@ export function renderChat(model) {
         <form class="chat-form" data-chat-form>
           ${pasteChipsHtml()}
           <div class="chat-form-row">
-            <textarea name="text" rows="2" placeholder="Message the session…" ${canSend ? "" : "disabled"}>${escapeHtml(ui.draft)}</textarea>
-            <button type="submit" ${canSend ? "" : "disabled"}>Send</button>
+            <div class="chat-composer-wrap">
+              ${composerTabs(model)}
+              <div class="chat-composer">
+                <textarea name="text" rows="2" placeholder="Message the session…" ${canSend ? "" : "disabled"}>${escapeHtml(ui.draft)}</textarea>
+                ${composerTier(model)}
+              </div>
+            </div>
+            <div class="chat-form-actions">
+              <button type="submit" ${canSend ? "" : "disabled"}>Send</button>
+              ${composerNew(model)}
+            </div>
           </div>
         </form>
-        ${lanesStatusBar(model)}
         ${simulationBlock(model)}
       </section>
     </div>`;
