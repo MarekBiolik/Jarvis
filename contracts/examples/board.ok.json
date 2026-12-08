@@ -1,0 +1,105 @@
+{
+  "columns": [
+    { "id": "open", "label": "OPEN" },
+    { "id": "implement", "label": "IMPLEMENT" },
+    { "id": "verification", "label": "VERIFY" },
+    { "id": "pr-maintain", "label": "MAINTAIN" },
+    { "id": "merged", "label": "MERGED" },
+    { "id": "analysis", "label": "WATCH" }
+  ],
+  "generatedAt": "2026-12-05T11:00:00.000Z",
+  "cards": [
+    {
+      "key": "board/PROJ-123/api",
+      "task": "PROJ-123",
+      "title": "Export history CSV",
+      "subtask": "api",
+      "phase": "implement",
+      "project": "proj-a",
+      "repository": "repo-a",
+      "jira_url": "https://example.com/browse/PROJ-123",
+      "pr": null,
+      "activity": {
+        "state": "waiting",
+        "since": "2026-12-05T10:55:00.000Z",
+        "reason": "Needs input"
+      },
+      "sessions": [{ "id": "session-a", "provider": "sdk" }],
+      "kind": "other",
+      "assigned": null,
+      "retained": false,
+      "task_subtask_count": 2,
+      "actions": [],
+      "updatedAt": "2026-12-05T10:55:00.000Z"
+    },
+    {
+      "key": "board/PROJ-123/docs",
+      "task": "PROJ-123",
+      "title": "Export history CSV",
+      "subtask": "docs",
+      "phase": "verification",
+      "project": "proj-a",
+      "repository": "repo-a",
+      "jira_url": "https://example.com/browse/PROJ-123",
+      "pr": null,
+      "activity": {
+        "state": "idle",
+        "since": "2026-12-05T10:50:00.000Z",
+        "reason": null
+      },
+      "sessions": [{ "id": "session-b", "provider": "sdk" }],
+      "kind": "other",
+      "assigned": null,
+      "retained": false,
+      "task_subtask_count": 2,
+      "actions": [],
+      "updatedAt": "2026-12-05T10:50:00.000Z"
+    },
+    {
+      "key": "board/PROJ-200/retained",
+      "task": "PROJ-200",
+      "title": "Kept without current assignment",
+      "subtask": "default",
+      "phase": "pr-maintain",
+      "project": "proj-a",
+      "repository": "repo-a",
+      "jira_url": null,
+      "pr": "https://example.com/proj-a/repo-a/pull/3",
+      "activity": {
+        "state": "idle",
+        "since": "2026-12-05T09:00:00.000Z",
+        "reason": null
+      },
+      "sessions": [{ "id": "session-retained", "provider": "sdk", "ended": true }],
+      "kind": "other",
+      "assigned": false,
+      "retained": true,
+      "task_subtask_count": 1,
+      "actions": [],
+      "updatedAt": "2026-12-05T09:00:00.000Z"
+    },
+    {
+      "key": "board/PROJ-404/review",
+      "task": "PROJ-404",
+      "title": "Optional watch lane",
+      "subtask": "default",
+      "phase": "analysis",
+      "project": "proj-a",
+      "repository": "repo-a",
+      "jira_url": "https://example.com/browse/PROJ-404",
+      "pr": null,
+      "activity": {
+        "state": "idle",
+        "since": "2026-12-05T08:00:00.000Z",
+        "reason": null
+      },
+      "sessions": [],
+      "kind": "other",
+      "assigned": false,
+      "retained": false,
+      "task_subtask_count": 1,
+      "actions": [],
+      "updatedAt": "2026-12-05T08:00:00.000Z"
+    }
+  ]
+}

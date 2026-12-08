@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/orbit.schema.json",
+  "type": "object",
+  "required": ["generatedAt", "nodes", "edges"],
+  "properties": {
+    "generatedAt": { "type": "string" },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "type"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "type": { "type": "string" },
+          "path": { "type": "string" },
+          "file": {
+            "type": "string",
+            "description": "Display path for the Orbit sheet SOURCE row (often same as path)."
+          },
+          "desc": {
+            "type": "string",
+            "description": "Short description shown in the Orbit panel."
+          },
+          "body": {
+            "type": "string",
+            "description": "Markdown payload rendered in the Orbit panel."
+          },
+          "project": {
+            "type": "string",
+            "description": "Owning project label when the skill was discovered under a project root."
+          },
+          "size": {
+            "type": "number",
+            "description": "Source file size in bytes (may be truncated read length)."
+          },
+          "color": {
+            "type": "string",
+            "description": "Public display color (hex). Legacy payloads may send tint instead; hosts may omit both."
+          },
+          "tint": {
+            "type": "string",
+            "description": "Legacy alias for color. Prefer color for new payloads."
+          },
+          "mtime": {
+            "type": "number",
+            "description": "Optional SKILL.md file modification time as Unix epoch milliseconds. Not build time, scan time, or usage."
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "kind": { "type": "string" }
+        }
+      }
+    }
+  }
+}

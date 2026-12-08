@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/chat-history.schema.json",
+  "title": "Jarvis chat history page",
+  "description": "Success body for GET /api/chat/history?key=&session=&cursor=&limit=.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["events", "hasMore"],
+  "properties": {
+    "events": {
+      "type": "array",
+      "items": { "$ref": "chat-event-envelope.schema.json#/$defs/sdkEvent" }
+    },
+    "cursor": {
+      "type": ["string", "null"],
+      "description": "Opaque token for the next older page, or null when exhausted."
+    },
+    "hasMore": { "type": "boolean" }
+  }
+}

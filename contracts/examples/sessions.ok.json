@@ -1,0 +1,49 @@
+{
+  "generatedAt": "2026-12-05T12:00:00.000Z",
+  "warnings": [],
+  "sessions": [
+    {
+      "id": "session-a",
+      "title": "Export path",
+      "status": "idle",
+      "startedAt": "2026-12-04T10:00:00.000Z",
+      "lastRecordedAt": "2026-12-04T11:00:00.000Z",
+      "repository": "repo-example",
+      "calls": 2,
+      "project": { "id": "proj-a", "label": "Project A" },
+      "associations": [
+        {
+          "card": "board/PROJ-123/api",
+          "task": "PROJ-123",
+          "phase": "implement",
+          "project": "Project A",
+          "subtask": "api"
+        }
+      ],
+      "sources": ["tracker", "code-host"],
+      "models": [{ "model": "composer" }],
+      "credits": { "value": 1.25, "partial": false },
+      "cache": {
+        "read": { "value": 500, "partial": true },
+        "write": { "value": null, "partial": false }
+      },
+      "tokens": { "input": 1000, "output": 200 }
+    },
+    {
+      "id": "session-b",
+      "title": null,
+      "status": "complete",
+      "startedAt": "2026-12-03T09:00:00.000Z",
+      "lastRecordedAt": "2026-12-03T09:30:00.000Z",
+      "repository": null,
+      "calls": null,
+      "project": null,
+      "associations": [],
+      "sources": ["pr"],
+      "models": [],
+      "credits": { "value": null, "partial": true },
+      "cache": null,
+      "tokens": null
+    }
+  ]
+}

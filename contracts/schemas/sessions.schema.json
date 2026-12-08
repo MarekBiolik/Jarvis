@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/sessions.schema.json",
+  "type": "object",
+  "required": ["generatedAt", "sessions"],
+  "properties": {
+    "generatedAt": { "type": "string" },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": ["string", "null"] },
+          "status": { "type": ["string", "null"] },
+          "startedAt": { "type": ["string", "null"] },
+          "lastRecordedAt": { "type": ["string", "null"] },
+          "repository": { "type": ["string", "null"] },
+          "calls": { "type": ["integer", "null"], "minimum": 0 },
+          "project": {
+            "type": ["object", "null"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" }
+            }
+          },
+          "associations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "card": { "type": ["string", "null"] },
+                "task": { "type": ["string", "null"] },
+                "phase": { "type": ["string", "null"] },
+                "project": { "type": ["string", "null"] },
+                "subtask": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "sources": { "type": "array", "items": { "type": "string" } },
+          "models": { "type": "array" },
+          "credits": {
+            "type": "object",
+            "properties": {
+              "value": { "type": ["number", "null"] },
+              "partial": { "type": "boolean" }
+            }
+          },
+          "cache": {
+            "type": ["object", "null"],
+            "properties": {
+              "read": {
+                "type": ["object", "null"],
+                "properties": {
+                  "value": { "type": ["number", "null"] },
+                  "partial": { "type": "boolean" }
+                }
+              },
+              "write": {
+                "type": ["object", "null"],
+                "properties": {
+                  "value": { "type": ["number", "null"] },
+                  "partial": { "type": "boolean" }
+                }
+              }
+            }
+          },
+          "tokens": { "type": ["object", "null"] }
+        }
+      }
+    }
+  }
+}

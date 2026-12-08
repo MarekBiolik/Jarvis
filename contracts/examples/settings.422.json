@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Invalid settings",
+    "fields": {
+      "projects[1].path": "Path must be absolute"
+    }
+  }
+}

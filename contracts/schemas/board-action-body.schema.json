@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/board-action-body.schema.json",
+  "title": "Board action POST bodies",
+  "description": "Bodies for card actions, notice actions, and board-level form actions.",
+  "oneOf": [
+    {
+      "title": "Ordinary card or notice action",
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Host-defined fields. Empty object is valid when the action needs no fields. May include actionId, toggle state, form fields, and optional requestId (1–128 ASCII letters, digits, _ or -) when the action declares requiresRequestId."
+    },
+    {
+      "title": "Preview stage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stage"],
+      "properties": {
+        "stage": { "const": "preview" },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      }
+    },
+    {
+      "title": "Execute stage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stage", "token"],
+      "properties": {
+        "stage": { "const": "execute" },
+        "token": { "type": "string", "minLength": 1 },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      }
+    }
+  ]
+}

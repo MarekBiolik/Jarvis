@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/chat-session-write.schema.json",
+  "title": "POST create/resume session body",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["key"],
+  "properties": {
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque card.key"
+    },
+    "tier": {
+      "type": "string",
+      "enum": ["standard", "high"],
+      "description": "Optional model tier on create"
+    },
+    "session": {
+      "type": "string",
+      "description": "Optional prior session id on resume"
+    }
+  }
+}

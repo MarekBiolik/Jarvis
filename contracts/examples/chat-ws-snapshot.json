@@ -1,0 +1,44 @@
+{
+  "type": "snapshot",
+  "busy": false,
+  "permissions": [
+    {
+      "requestId": "req-tool-1",
+      "request": {
+        "kind": "shell",
+        "intention": "Agent wants to run skill **pr** on `repo-a`.",
+        "fullCommandText": "skill pr --repo repo-a"
+      }
+    }
+  ],
+  "userInput": [
+    {
+      "requestId": "req-q-1",
+      "request": {
+        "question": "Pick an export format.",
+        "choices": ["csv", "json"],
+        "allowFreeform": true
+      }
+    }
+  ],
+  "elicitation": [
+    {
+      "requestId": "req-form-1",
+      "request": {
+        "message": "Fill the form for skill `brain`.",
+        "requestedSchema": {
+          "type": "object",
+          "required": ["scope"],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "enum": ["repo-a", "proj-a"]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "plans": [],
+  "plan": null
+}
