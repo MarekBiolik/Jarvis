@@ -1,0 +1,1002 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POC · WATCH add analysis / review</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: #10141c;
+      --line: rgba(255, 255, 255, 0.12);
+      --g100: #d7dbe3;
+      --g300: #8b93a3;
+      --g500: #5c6575;
+      --g700: #2a3140;
+      --white: #f3f5f8;
+      --accent: #59cef8;
+      --analysis: #a855f7;
+      --review: #f472b6;
+      --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      --display: "Segoe UI", system-ui, sans-serif;
+      --col-min: 220px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(800px 360px at 20% 0%, rgba(168, 85, 247, 0.08), transparent 55%),
+        radial-gradient(700px 320px at 80% 10%, rgba(244, 114, 182, 0.07), transparent 50%),
+        var(--bg);
+      color: var(--white);
+      font: 400 14px/1.4 var(--display);
+    }
+    .frame {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 28px 16px 130px;
+    }
+    .note {
+      margin: 0 0 16px;
+      color: var(--g300);
+      font: 500 0.72rem/1.4 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .note strong { color: #d8b4fe; }
+    .board {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+      padding: 14px 12px 18px;
+      overflow: hidden;
+    }
+    .lane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 8px 8px;
+      border-bottom: 1px solid var(--g700);
+      margin-bottom: 10px;
+      min-height: 36px;
+    }
+    .lane-title {
+      margin: 0;
+      font: 600 0.72rem/1 var(--mono);
+      letter-spacing: 0.18em;
+      color: #d8b4fe;
+      text-transform: uppercase;
+    }
+    .cols {
+      display: grid;
+      grid-template-columns: repeat(2, var(--col-min));
+      gap: 18px;
+      justify-content: start;
+    }
+    .column {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 280px;
+      padding: 6px 4px 8px;
+    }
+    .column-head {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 4px 4px 10px;
+      border-bottom: 2px solid transparent;
+      min-height: 56px;
+      justify-content: flex-end;
+    }
+    .column[data-phase="analysis"] .column-head { border-bottom-color: var(--analysis); }
+    .column[data-phase="review"] .column-head { border-bottom-color: var(--review); }
+    .column-head .title {
+      margin: 0;
+      font: 600 1.05rem/1.15 var(--display);
+      letter-spacing: 0.06em;
+    }
+    .column[data-phase="analysis"] .title,
+    .column[data-phase="analysis"] .count { color: var(--analysis); }
+    .column[data-phase="review"] .title,
+    .column[data-phase="review"] .count { color: var(--review); }
+    .column-head .hint {
+      margin: 0;
+      font: 500 0.68rem/1 var(--mono);
+      letter-spacing: 0.1em;
+      color: var(--g500);
+      text-transform: uppercase;
+    }
+    .column-head .count {
+      margin: 0;
+      font: 500 0.68rem/1 var(--mono);
+      letter-spacing: 0.08em;
+    }
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: rgba(255, 255, 255, 0.03);
+      font: 500 0.78rem/1.3 var(--mono);
+      color: var(--g100);
+    }
+    .card .meta {
+      margin-top: 4px;
+      color: var(--g500);
+      font-size: 0.68rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .empty {
+      margin: 0;
+      padding: 10px 4px;
+      color: var(--g500);
+      font: 500 0.72rem/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    /* —— Variant A: per-column ghost link under head —— */
+    .v-a .add-link {
+      align-self: flex-start;
+      margin: 0 4px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      font: 600 0.72rem/1 var(--mono);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      opacity: 0.75;
+    }
+    .v-a .add-link:hover { opacity: 1; }
+    .column[data-phase="analysis"] .v-a .add-link { color: var(--analysis); }
+    .column[data-phase="review"] .v-a .add-link { color: var(--review); }
+
+    /* —— Variant B: empty-state as CTA / chip when populated —— */
+    .v-b .add-zone {
+      width: 100%;
+      min-height: 72px;
+      border: 1px dashed rgba(255, 255, 255, 0.22);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--g300);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 6px;
+      padding: 14px 12px;
+      text-align: left;
+      font: 600 0.78rem/1.2 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .v-b .add-zone small {
+      font: 500 0.65rem/1 var(--mono);
+      letter-spacing: 0.1em;
+      color: var(--g500);
+      text-transform: uppercase;
+    }
+    .column[data-phase="analysis"] .v-b .add-zone {
+      border-color: rgba(168, 85, 247, 0.45);
+      color: var(--analysis);
+    }
+    .column[data-phase="review"] .v-b .add-zone {
+      border-color: rgba(244, 114, 182, 0.45);
+      color: var(--review);
+    }
+    .v-b .add-zone:hover { background: rgba(255, 255, 255, 0.03); }
+    .v-b .add-chip {
+      align-self: stretch;
+      margin-top: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: transparent;
+      padding: 8px 10px;
+      cursor: pointer;
+      font: 600 0.68rem/1 var(--mono);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--g300);
+      text-align: left;
+    }
+    .column[data-phase="analysis"] .v-b .add-chip { color: var(--analysis); border-color: rgba(168, 85, 247, 0.35); }
+    .column[data-phase="review"] .v-b .add-chip { color: var(--review); border-color: rgba(244, 114, 182, 0.35); }
+    .v-b .add-chip:hover { background: rgba(255, 255, 255, 0.04); }
+    .v-b .add-zone.drag {
+      background: rgba(255, 255, 255, 0.06);
+      outline: 1px dashed currentColor;
+    }
+
+    /* —— Variant C: one lane CTA + phase picker sheet —— */
+    .v-c-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .v-c-new {
+      border: 1px solid rgba(216, 180, 254, 0.45);
+      background: rgba(216, 180, 254, 0.08);
+      color: #d8b4fe;
+      border-radius: 8px;
+      padding: 6px 10px;
+      cursor: pointer;
+      font: 600 0.68rem/1 var(--mono);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+    .v-c-new:hover { background: rgba(216, 180, 254, 0.16); }
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 16px;
+      z-index: 20;
+    }
+    .sheet-backdrop.open { display: flex; }
+    .sheet {
+      width: min(420px, 100%);
+      border: 1px solid var(--line);
+      border-radius: 14px 14px 10px 10px;
+      background: #151922;
+      padding: 14px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+    .sheet h2 {
+      margin: 0 0 4px;
+      font: 700 0.95rem/1.2 var(--display);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .sheet p {
+      margin: 0 0 12px;
+      color: var(--g300);
+      font: 500 0.78rem/1.35 var(--mono);
+    }
+    .sheet-choices {
+      display: grid;
+      gap: 8px;
+    }
+    .sheet-choice {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: transparent;
+      padding: 12px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--white);
+    }
+    .sheet-choice strong {
+      font: 700 0.85rem/1 var(--mono);
+      letter-spacing: 0.08em;
+    }
+    .sheet-choice span {
+      font: 500 0.68rem/1.3 var(--mono);
+      color: var(--g500);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .sheet-choice.analysis { border-color: rgba(168, 85, 247, 0.5); }
+    .sheet-choice.analysis strong { color: var(--analysis); }
+    .sheet-choice.review { border-color: rgba(244, 114, 182, 0.5); }
+    .sheet-choice.review strong { color: var(--review); }
+    .sheet-choice:hover { background: rgba(255, 255, 255, 0.04); }
+    .sheet[data-mode="compose"] .sheet-choices,
+    .sheet[data-mode="compose"] .sheet-cancel[data-pick-cancel] { display: none; }
+    .sheet[data-mode="pick"] .compose { display: none; }
+    .compose {
+      display: grid;
+      gap: 10px;
+    }
+    .kind-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 4px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .kind-switch button {
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 8px;
+      background: transparent;
+      color: var(--g300);
+      cursor: pointer;
+      font: 700 0.68rem/1.2 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .kind-switch button[aria-pressed="true"] {
+      color: #0b0d12;
+    }
+    .sheet.phase-analysis .kind-switch button[aria-pressed="true"] {
+      background: var(--analysis);
+    }
+    .sheet.phase-review .kind-switch button[aria-pressed="true"] {
+      background: var(--review);
+    }
+    .compose label {
+      display: grid;
+      gap: 5px;
+      font: 600 0.68rem/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--g300);
+    }
+    .compose input,
+    .compose textarea,
+    .compose select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #0f131b;
+      color: var(--white);
+      padding: 9px 10px;
+      font: 500 0.85rem/1.3 var(--mono);
+    }
+    .compose textarea { min-height: 72px; resize: vertical; }
+    .compose .hint-inline {
+      margin: 0;
+      color: var(--g500);
+      font: 500 0.65rem/1.3 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: none;
+    }
+    .compose .fields[hidden] { display: none !important; }
+    .compose .pair {
+      display: grid;
+      grid-template-columns: 1.4fr 0.8fr;
+      gap: 8px;
+    }
+    .compose-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .compose-actions button {
+      flex: 1;
+      border-radius: 8px;
+      padding: 10px;
+      cursor: pointer;
+      font: 700 0.72rem/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .compose-actions .cancel {
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--g300);
+    }
+    .compose-actions .submit {
+      border: 1px solid transparent;
+      color: #0b0d12;
+    }
+    .sheet.phase-analysis .compose-actions .submit {
+      background: var(--analysis);
+      border-color: var(--analysis);
+    }
+    .sheet.phase-review .compose-actions .submit {
+      background: var(--review);
+      border-color: var(--review);
+    }
+    .sheet-cancel {
+      margin-top: 10px;
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--g300);
+      padding: 8px;
+      cursor: pointer;
+      font: 600 0.72rem/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .state {
+      margin: 14px 0 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      color: var(--g300);
+      font: 500 0.72rem/1.45 var(--mono);
+      white-space: pre-wrap;
+    }
+
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: #f3f5f8;
+      color: #111;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      font: 600 0.72rem/1.2 var(--mono);
+    }
+    .switcher button {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      border: 1px solid #111;
+      background: #111;
+      color: #fff;
+      cursor: pointer;
+      font: 700 0.9rem/1 var(--mono);
+    }
+    .switcher .meta {
+      min-width: 210px;
+      text-align: center;
+      letter-spacing: 0.02em;
+    }
+    .switcher .meta span {
+      display: block;
+      margin-top: 3px;
+      color: #555;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-size: 0.62rem;
+    }
+  </style>
+</head>
+<body>
+  <!--
+    POC: Three variants of add affordances for WATCH → ANALYSIS / REVIEW.
+    Question: where should "add analysis/review task" live, and how loud should it be?
+  -->
+  <div class="frame">
+    <p class="note">POC · <strong>WATCH add</strong> · buttons for analysis / review · throwaway</p>
+    <div class="board" id="board"></div>
+    <pre class="state" id="state"></pre>
+  </div>
+
+  <div class="sheet-backdrop" id="sheet" aria-hidden="true">
+    <div class="sheet" id="sheet-panel" role="dialog" aria-labelledby="sheet-title" data-mode="compose">
+      <h2 id="sheet-title">New watch task</h2>
+      <p id="sheet-blurb">Stub only — no host write.</p>
+      <div class="sheet-choices">
+        <button type="button" class="sheet-choice analysis" data-pick="analysis">
+          <strong>ANALYSIS</strong>
+          <span>Not assigned · early look</span>
+        </button>
+        <button type="button" class="sheet-choice review" data-pick="review">
+          <strong>REVIEW</strong>
+          <span>Reviewing for someone</span>
+        </button>
+      </div>
+      <form class="compose" id="compose">
+        <div class="kind-switch" role="group" aria-label="Input type" id="kind-switch"></div>
+
+        <div class="fields" data-fields="url">
+          <label>
+            URL
+            <input name="url" type="url" autocomplete="off" placeholder="https://…" />
+            <span class="hint-inline" data-url-hint></span>
+          </label>
+        </div>
+
+        <div class="fields" data-fields="jira" hidden>
+          <label>
+            Jira number
+            <input name="jira" type="text" autocomplete="off" placeholder="PROJ-123" />
+            <span class="hint-inline">Issue key only — no URL</span>
+          </label>
+        </div>
+
+        <div class="fields" data-fields="pr" hidden>
+          <div class="pair">
+            <label>
+              Repo
+              <input name="repo" type="text" autocomplete="off" placeholder="owner/repo" />
+            </label>
+            <label>
+              PR #
+              <input name="pr" type="text" inputmode="numeric" autocomplete="off" placeholder="42" />
+            </label>
+          </div>
+          <p class="hint-inline">Repo + pull request number</p>
+        </div>
+
+        <label>
+          Extra prompt
+          <textarea name="prompt" placeholder="Optional context for the agent"></textarea>
+        </label>
+        <div class="compose-actions">
+          <button type="button" class="cancel" data-cancel>Cancel</button>
+          <button type="submit" class="submit">Add task</button>
+        </div>
+      </form>
+      <button type="button" class="sheet-cancel" data-cancel data-pick-cancel>Cancel</button>
+    </div>
+  </div>
+
+  <div class="switcher" role="group" aria-label="Prototype variants">
+    <button type="button" data-dir="-1" aria-label="Previous variant">←</button>
+    <div class="meta" id="switcher-label"></div>
+    <button type="button" data-dir="1" aria-label="Next variant">→</button>
+  </div>
+
+  <script type="module">
+    const VARIANTS = [
+      { key: "A", name: "Ghost links", blurb: "+ under each column head" },
+      { key: "B", name: "Empty CTA", blurb: "zone when empty · chip when filled" },
+      { key: "C", name: "Lane picker", blurb: "one New · sheet chooses phase" },
+    ];
+
+    const COLS = [
+      { id: "analysis", title: "ANALYSIS", hint: "not assigned · early look" },
+      { id: "review", title: "REVIEW", hint: "reviewing for someone" },
+    ];
+
+    const state = {
+      tasks: {
+        analysis: [{ id: "a1", label: "orbit-scan dry-run notes", meta: "unassigned" }],
+        review: [],
+      },
+      lastAction: "—",
+    };
+
+    const board = document.getElementById("board");
+    const sheet = document.getElementById("sheet");
+    const panel = document.getElementById("sheet-panel");
+    const compose = document.getElementById("compose");
+    const kindSwitch = document.getElementById("kind-switch");
+    let draftPhase = null;
+    let draftVia = "click";
+    let draftKind = "url";
+
+    const KINDS = {
+      analysis: [
+        { id: "url", label: "URL" },
+        { id: "jira", label: "Jira #" },
+      ],
+      review: [
+        { id: "url", label: "URL" },
+        { id: "pr", label: "Repo + PR #" },
+      ],
+    };
+
+    function countLabel(n) {
+      return n === 1 ? "1 task" : `${n} tasks`;
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function cardsHtml(phase) {
+      const list = state.tasks[phase];
+      if (!list.length) return `<p class="empty">No tasks</p>`;
+      return list
+        .map((t) => {
+          const prompt = t.prompt
+            ? `<div class="meta">prompt · ${escapeHtml(t.prompt)}</div>`
+            : "";
+          return `<article class="card"><div>${escapeHtml(t.label)}</div><div class="meta">${escapeHtml(t.meta)}</div>${prompt}</article>`;
+        })
+        .join("");
+    }
+
+    function shortUrlLabel(raw) {
+      const text = String(raw || "").trim().replace(/\s+/g, " ");
+      if (!text) return null;
+      try {
+        const u = new URL(text);
+        const bits = u.pathname.split("/").filter(Boolean);
+        if (bits.length >= 2) return `${bits[0]}/${bits[1]}${bits[2] ? ` #${bits.at(-1)}` : ""}`;
+        return u.hostname + u.pathname;
+      } catch {
+        return text.length > 42 ? `${text.slice(0, 40)}…` : text;
+      }
+    }
+
+    function parsePrUrl(raw) {
+      try {
+        const u = new URL(String(raw || "").trim());
+        const bits = u.pathname.split("/").filter(Boolean);
+        const pullIdx = bits.findIndex((b) => b === "pull" || b === "pulls");
+        if (bits.length >= 2) {
+          return {
+            repo: `${bits[0]}/${bits[1]}`,
+            pr: pullIdx >= 0 && bits[pullIdx + 1] ? bits[pullIdx + 1] : "",
+          };
+        }
+      } catch {
+        /* ignore */
+      }
+      return { repo: "", pr: "" };
+    }
+
+    function looksLikeUrl(text) {
+      return /^https?:\/\//i.test(String(text || "").trim());
+    }
+
+    function addTask(phase, payload) {
+      const n = state.tasks[phase].length + 1;
+      state.tasks[phase].push({
+        id: `${phase[0]}${n}`,
+        label: payload.label,
+        meta: payload.meta,
+        prompt: payload.prompt || "",
+        kind: payload.kind,
+      });
+      state.lastAction = `${payload.via} → ${phase} kind=${payload.kind} label=${payload.label}`;
+      closeSheet();
+      render();
+    }
+
+    function setMode(mode) {
+      panel.dataset.mode = mode;
+      const pickCancel = panel.querySelector("[data-pick-cancel]");
+      if (pickCancel) pickCancel.hidden = mode !== "pick";
+    }
+
+    function setKind(kind) {
+      draftKind = kind;
+      for (const btn of kindSwitch.querySelectorAll("[data-kind]")) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.kind === kind));
+      }
+      for (const block of compose.querySelectorAll("[data-fields]")) {
+        block.hidden = block.dataset.fields !== kind;
+      }
+      const focusEl =
+        kind === "url" ? compose.url : kind === "jira" ? compose.jira : compose.repo;
+      queueMicrotask(() => focusEl?.focus());
+    }
+
+    function renderKindSwitch(phase) {
+      const options = KINDS[phase] || KINDS.analysis;
+      kindSwitch.innerHTML = options
+        .map(
+          (o) =>
+            `<button type="button" data-kind="${o.id}" aria-pressed="false">${o.label}</button>`,
+        )
+        .join("");
+    }
+
+    function openPick() {
+      draftPhase = null;
+      setMode("pick");
+      document.getElementById("sheet-title").textContent = "New watch task";
+      document.getElementById("sheet-blurb").textContent =
+        "Pick the column, then choose how you identify the target.";
+      panel.classList.remove("phase-analysis", "phase-review");
+      sheet.classList.add("open");
+      sheet.setAttribute("aria-hidden", "false");
+    }
+
+    function openCompose(phase, { ref = "", repo = "", prompt = "", via = "click", kind } = {}) {
+      draftPhase = phase;
+      draftVia = via;
+      setMode("compose");
+      const isAnalysis = phase === "analysis";
+      document.getElementById("sheet-title").textContent = isAnalysis
+        ? "Add ANALYSIS"
+        : "Add REVIEW";
+      document.getElementById("sheet-blurb").textContent = isAnalysis
+        ? "Jira: URL or issue number, then optional extra prompt."
+        : "Review: URL or repo + PR number, then optional extra prompt.";
+      panel.classList.toggle("phase-analysis", isAnalysis);
+      panel.classList.toggle("phase-review", !isAnalysis);
+      compose.querySelector("[data-url-hint]").textContent = isAnalysis
+        ? "Full Jira issue URL"
+        : "Full pull request URL";
+
+      renderKindSwitch(phase);
+      compose.reset();
+      compose.prompt.value = prompt;
+
+      let nextKind = kind || (ref && looksLikeUrl(ref) ? "url" : isAnalysis ? "jira" : "pr");
+      if (nextKind === "url") {
+        compose.url.value = ref;
+      } else if (nextKind === "jira") {
+        compose.jira.value = ref;
+      } else {
+        if (looksLikeUrl(ref)) {
+          const parsed = parsePrUrl(ref);
+          compose.repo.value = repo || parsed.repo;
+          compose.pr.value = parsed.pr;
+        } else {
+          compose.repo.value = repo || "";
+          compose.pr.value = ref.replace(/^#/, "");
+        }
+      }
+
+      setKind(nextKind);
+      sheet.classList.add("open");
+      sheet.setAttribute("aria-hidden", "false");
+    }
+
+    function closeSheet() {
+      sheet.classList.remove("open");
+      sheet.setAttribute("aria-hidden", "true");
+      draftPhase = null;
+      compose.reset();
+    }
+
+    function readComposePayload() {
+      const prompt = compose.prompt.value.trim();
+      if (draftKind === "url") {
+        const url = compose.url.value.trim();
+        if (!url) {
+          compose.url.focus();
+          return null;
+        }
+        return {
+          kind: "url",
+          label: shortUrlLabel(url) || url,
+          meta: `url · ${draftVia}`,
+          prompt,
+          via: draftVia,
+        };
+      }
+      if (draftKind === "jira") {
+        const jira = compose.jira.value.trim().toUpperCase();
+        if (!jira) {
+          compose.jira.focus();
+          return null;
+        }
+        return {
+          kind: "jira",
+          label: jira,
+          meta: `jira · ${draftVia}`,
+          prompt,
+          via: draftVia,
+        };
+      }
+      const repo = compose.repo.value.trim();
+      const pr = compose.pr.value.trim().replace(/^#/, "");
+      if (!repo) {
+        compose.repo.focus();
+        return null;
+      }
+      if (!pr) {
+        compose.pr.focus();
+        return null;
+      }
+      return {
+        kind: "pr",
+        label: `${repo} #${pr}`,
+        meta: `pr · ${draftVia}`,
+        prompt,
+        via: draftVia,
+      };
+    }
+
+    function columnShell(col, innerExtra, stackExtra = "") {
+      const n = state.tasks[col.id].length;
+      return `
+        <section class="column" data-phase="${col.id}">
+          <div class="column-head">
+            <p class="title">${col.title}</p>
+            <p class="hint">${col.hint}</p>
+            <p class="count">${countLabel(n)}</p>
+          </div>
+          ${innerExtra}
+          <div class="stack">
+            ${cardsHtml(col.id)}
+            ${stackExtra}
+          </div>
+        </section>`;
+    }
+
+    function variantA() {
+      return `<div class="v-a">
+        <header class="lane-head"><p class="lane-title">WATCH</p></header>
+        <div class="cols">
+          ${COLS.map((col) =>
+            columnShell(
+              col,
+              `<button type="button" class="add-link" data-add="${col.id}">+ Add ${col.id}</button>`,
+            ),
+          ).join("")}
+        </div>
+      </div>`;
+    }
+
+    function variantB() {
+      return `<div class="v-b">
+        <header class="lane-head"><p class="lane-title">WATCH</p></header>
+        <div class="cols">
+          ${COLS.map((col) => {
+            const n = state.tasks[col.id].length;
+            if (n === 0) {
+              return `
+                <section class="column" data-phase="${col.id}">
+                  <div class="column-head">
+                    <p class="title">${col.title}</p>
+                    <p class="hint">${col.hint}</p>
+                    <p class="count">${countLabel(0)}</p>
+                  </div>
+                  <div class="stack">
+                    <button type="button" class="add-zone" data-add="${col.id}" tabindex="0">
+                      + Add ${col.id}
+                      <small>click, drop or paste</small>
+                    </button>
+                  </div>
+                </section>`;
+            }
+            return columnShell(
+              col,
+              "",
+              `<button type="button" class="add-chip" data-add="${col.id}">+ Another ${col.id}</button>`,
+            );
+          }).join("")}
+        </div>
+      </div>`;
+    }
+
+    function variantC() {
+      return `<div class="v-c">
+        <header class="lane-head">
+          <p class="lane-title">WATCH</p>
+          <div class="v-c-actions">
+            <button type="button" class="v-c-new" data-open-sheet>+ New watch</button>
+          </div>
+        </header>
+        <div class="cols">
+          ${COLS.map((col) => columnShell(col, "")).join("")}
+        </div>
+      </div>`;
+    }
+
+    function currentKey() {
+      const raw = new URLSearchParams(location.search).get("variant") || "A";
+      return VARIANTS.some((v) => v.key === raw) ? raw : "A";
+    }
+
+    function setVariant(key) {
+      const url = new URL(location.href);
+      url.searchParams.set("variant", key);
+      history.replaceState(null, "", url);
+      closeSheet();
+      render();
+    }
+
+    function dump() {
+      const last = state.tasks.analysis.concat(state.tasks.review).at(-1);
+      document.getElementById("state").textContent =
+        `variant=${currentKey()}\n` +
+        `analysis=${state.tasks.analysis.length} review=${state.tasks.review.length}\n` +
+        `lastAction=${state.lastAction}\n` +
+        `lastPrompt=${last?.prompt ? JSON.stringify(last.prompt) : "—"}`;
+    }
+
+    function render() {
+      const key = currentKey();
+      const meta = VARIANTS.find((v) => v.key === key);
+      document.getElementById("switcher-label").innerHTML =
+        `${key} · ${meta.name}<span>${meta.blurb}</span>`;
+      board.innerHTML = key === "B" ? variantB() : key === "C" ? variantC() : variantA();
+      dump();
+    }
+
+    kindSwitch.addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-kind]");
+      if (!btn) return;
+      setKind(btn.dataset.kind);
+    });
+
+    board.addEventListener("click", (event) => {
+      const add = event.target.closest("[data-add]");
+      if (add) {
+        openCompose(add.dataset.add, { via: "click" });
+        return;
+      }
+      if (event.target.closest("[data-open-sheet]")) openPick();
+    });
+
+    board.addEventListener("dragenter", (event) => {
+      const zone = event.target.closest(".add-zone");
+      if (!zone) return;
+      event.preventDefault();
+      zone.classList.add("drag");
+    });
+    board.addEventListener("dragover", (event) => {
+      const zone = event.target.closest(".add-zone");
+      if (!zone) return;
+      event.preventDefault();
+      zone.classList.add("drag");
+    });
+    board.addEventListener("dragleave", (event) => {
+      const zone = event.target.closest(".add-zone");
+      if (!zone) return;
+      if (zone.contains(event.relatedTarget)) return;
+      zone.classList.remove("drag");
+    });
+    board.addEventListener("drop", (event) => {
+      const zone = event.target.closest(".add-zone");
+      if (!zone) return;
+      event.preventDefault();
+      zone.classList.remove("drag");
+      const uri = (
+        event.dataTransfer.getData("text/uri-list")
+        || event.dataTransfer.getData("text/plain")
+        || ""
+      ).trim();
+      if (!uri) {
+        openCompose(zone.dataset.add, { via: "drop" });
+        return;
+      }
+      openCompose(zone.dataset.add, { ref: uri, via: "drop" });
+    });
+    board.addEventListener("paste", (event) => {
+      const zone = event.target.closest(".add-zone");
+      if (!zone) return;
+      const text = (event.clipboardData?.getData("text/plain") || "").trim();
+      if (!text) return;
+      event.preventDefault();
+      openCompose(zone.dataset.add, { ref: text, via: "paste" });
+    });
+
+    sheet.addEventListener("click", (event) => {
+      if (event.target === sheet || event.target.closest("[data-cancel]")) {
+        closeSheet();
+        return;
+      }
+      const pick = event.target.closest("[data-pick]");
+      if (pick) openCompose(pick.dataset.pick, { via: "pick" });
+    });
+
+    compose.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!draftPhase) return;
+      const payload = readComposePayload();
+      if (!payload) return;
+      addTask(draftPhase, payload);
+    });
+
+    document.querySelector(".switcher").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-dir]");
+      if (!btn) return;
+      const dir = Number(btn.dataset.dir);
+      const idx = VARIANTS.findIndex((v) => v.key === currentKey());
+      const next = VARIANTS[(idx + dir + VARIANTS.length) % VARIANTS.length];
+      setVariant(next.key);
+    });
+
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        closeSheet();
+        return;
+      }
+      const tag = event.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || event.target?.isContentEditable) return;
+      if (event.key === "ArrowLeft") document.querySelector("[data-dir='-1']").click();
+      if (event.key === "ArrowRight") document.querySelector("[data-dir='1']").click();
+    });
+
+    render();
+  </script>
+</body>
+</html>

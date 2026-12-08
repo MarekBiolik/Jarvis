@@ -1,0 +1,446 @@
+/** Sessions ledger from GET /api/sessions (host-provided AI credits). */
+import { formatCredits, sumCredits } from "./lib/credits.js";
+
+const state = {
+  project: "all",
+  status: "all",
+  task: "all",
+  phase: "all",
+  model: "all",
+  creditsOnly: false,
+  advancedOpen: false,
+  q: "",
+  groupBy: "task",
+  selectedSessionId: null,
+  payload: null,
+  error: null,
+  loading: false,
+};
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function sessionsList() {
+  return state.payload?.sessions ?? [];
+}
+
+function values(session, field) {
+  const found = (session.associations ?? []).map((item) => item[field]).filter(Boolean);
+  if (field === "project" && session.project?.label) found.push(session.project.label);
+  return [...new Set(found)].sort((a, b) => a.localeCompare(b));
+}
+
+function label(session, field) {
+  return values(session, field).join(", ") || "Unknown";
+}
+
+function filteredSessions() {
+  const q = state.q.trim().toLowerCase();
+  return sessionsList().filter((s) => {
+    if (state.project !== "all") {
+      const selectedLabel = projectOptions().find(([id]) => id === state.project)?.[1];
+      const matchesId = s.project?.id === state.project;
+      const matchesLabel =
+        values(s, "project").includes(state.project) ||
+        (selectedLabel != null && values(s, "project").includes(selectedLabel));
+      const matchesNone =
+        state.project === "none" && !s.project && !values(s, "project").length;
+      if (!matchesId && !matchesLabel && !matchesNone) return false;
+    }
+    if (state.status !== "all" && s.status !== state.status) return false;
+    if (state.phase !== "all" && !values(s, "phase").includes(state.phase)) return false;
+    if (state.task !== "all") {
+      const tasks = (s.associations ?? []).map((a) => a.task);
+      if (!tasks.includes(state.task)) return false;
+    }
+    if (state.model !== "all") {
+      const models = (s.models ?? []).map((m) => m.model);
+      if (!models.includes(state.model)) return false;
+    }
+    if (state.creditsOnly && (s.credits?.value == null || Number(s.credits.value) <= 0)) {
+      return false;
+    }
+    if (!q) return true;
+    const hay = `${s.title ?? ""} ${s.id} ${s.repository ?? ""} ${values(s, "project").join(" ")} ${(s.associations ?? [])
+      .map((a) => `${a.task ?? ""} ${a.phase ?? ""} ${a.subtask ?? ""} ${a.project ?? ""}`)
+      .join(" ")}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function projectOptions() {
+  const ids = new Map();
+  for (const s of sessionsList()) {
+    if (s.project?.id) ids.set(s.project.id, s.project.label ?? s.project.id);
+    for (const project of values(s, "project")) {
+      if (project !== s.project?.label) ids.set(project, project);
+    }
+    if (!s.project && !values(s, "project").length) ids.set("none", "Unknown");
+  }
+  return [...ids.entries()];
+}
+
+function renderCredits(credits) {
+  const f = formatCredits(credits?.value, { partial: credits?.partial });
+  const partial = f.partial
+    ? ` <span class="credits-partial" title="${escapeHtml(f.title)}">${escapeHtml(f.label)}</span>`
+    : "";
+  return `<span title="${escapeHtml(f.title || "")}">${escapeHtml(f.text)}</span>${partial}`;
+}
+
+function renderToolbar(rows) {
+  const toolbar = document.getElementById("toolbar");
+  if (!toolbar) return;
+  const projects = projectOptions()
+    .map(
+      ([id, label]) =>
+        `<option value="${escapeHtml(id)}" ${state.project === id ? "selected" : ""}>${escapeHtml(label)}</option>`,
+    )
+    .join("");
+  const statuses = [...new Set(sessionsList().map((s) => s.status).filter(Boolean))];
+  const tasks = [
+    ...new Set(
+      sessionsList().flatMap((s) => (s.associations ?? []).map((a) => a.task).filter(Boolean)),
+    ),
+  ];
+  const models = [
+    ...new Set(sessionsList().flatMap((s) => (s.models ?? []).map((m) => m.model).filter(Boolean))),
+  ];
+  toolbar.innerHTML = `
+    <label>Project
+      <select data-filter="project">
+        <option value="all">all</option>${projects}
+      </select>
+    </label>
+    <label>Phase
+      <select data-filter="phase">
+        <option value="all">all</option>
+        ${[...new Set(sessionsList().flatMap((s) => values(s, "phase")))].sort().map((p) => `<option value="${escapeHtml(p)}" ${state.phase === p ? "selected" : ""}>${escapeHtml(p)}</option>`).join("")}
+      </select>
+    </label>
+    <label>Recorded status
+      <select data-filter="status">
+        <option value="all">all</option>
+        ${statuses.map((s) => `<option value="${escapeHtml(s)}" ${state.status === s ? "selected" : ""}>${escapeHtml(s)}</option>`).join("")}
+      </select>
+    </label>
+    <label>Search <input type="search" data-filter="q" placeholder="task / session / repository" value="${escapeHtml(state.q)}"></label>
+    <div class="seg" role="group" aria-label="Group by">
+      ${["project", "task", "phase", "none"].map((group) =>
+        `<button type="button" data-group="${group}" class="${state.groupBy === group ? "on" : ""}" aria-pressed="${state.groupBy === group}">${group}</button>`).join("")}
+    </div>
+    <div class="toolbar-trail">
+      <button type="button" class="advanced-toggle" data-advanced-toggle aria-expanded="${state.advancedOpen}" aria-controls="sessions-advanced-filters">More filters</button>
+      <p class="count" data-sessions-count title="Status is last recorded, not live">${rows.length} sessions</p>
+    </div>
+    <div class="advanced-filters" id="sessions-advanced-filters" ${state.advancedOpen ? "" : "hidden"}>
+      <label>Task
+        <select data-filter="task">
+          <option value="all">all</option>
+          ${tasks.map((t) => `<option value="${escapeHtml(t)}" ${state.task === t ? "selected" : ""}>${escapeHtml(t)}</option>`).join("")}
+        </select>
+      </label>
+      <label>Model
+        <select data-filter="model">
+          <option value="all">all</option>
+          ${models.map((m) => `<option value="${escapeHtml(m)}" ${state.model === m ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" data-filter="creditsOnly" ${state.creditsOnly ? "checked" : ""}> only with credits</label>
+    </div>
+  `;
+}
+
+function groupKey(session) {
+  if (["task", "project", "phase"].includes(state.groupBy)) return label(session, state.groupBy);
+  return "Sessions";
+}
+
+function renderTable(rows) {
+  const main = document.getElementById("ledger-main");
+  if (!main) return;
+  if (state.loading) {
+    main.innerHTML = `<p class="sub">Loading sessions…</p>`;
+    return;
+  }
+  if (state.error) {
+    main.innerHTML = `<p class="sub" role="alert">${escapeHtml(state.error)}</p>
+      <button type="button" data-sessions-retry>Retry</button>`;
+    return;
+  }
+  const warnings = state.payload?.warnings?.length
+    ? `<details class="sessions-warnings"><summary>${state.payload.warnings.length} source warning(s)</summary>
+        <ul>${state.payload.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>
+       </details>`
+    : "";
+
+  const groups = new Map();
+  for (const s of rows) {
+    const key = groupKey(s);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
+  }
+
+  const blocks = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, list]) => {
+      const sum = sumCredits(list.map((s) => s.credits));
+      const sumLabel =
+        sum.value == null
+          ? "total: —"
+          : `total: ${escapeHtml(formatCredits(sum.value, { partial: sum.partial }).text)}${
+              sum.partial ? " (partial)" : ""
+            }`;
+      const body = list
+        .map((s) => {
+          const cell = (value) => `<td title="${escapeHtml(value)}">${escapeHtml(value)}</td>`;
+          const sessionId = s.id.length > 8 ? `${s.id.slice(0, 8)}…` : s.id;
+          return `<tr class="${s.id === state.selectedSessionId ? "on" : ""}" data-session="${escapeHtml(s.id)}" tabindex="0">
+            ${cell(label(s, "project"))}
+            ${cell(label(s, "task"))}
+            ${cell(label(s, "phase"))}
+            ${cell(label(s, "subtask"))}
+            ${cell(s.status ?? "—")}
+            <td title="${escapeHtml(s.id)}">${escapeHtml(sessionId)}</td>
+            ${cell((s.models ?? []).map((m) => m.model).filter(Boolean).join(", ") || "Unknown")}
+            <td>${renderCredits(s.credits)}</td>
+          </tr>`;
+        })
+        .join("");
+      return `<tr class="group-head"><th scope="rowgroup" colspan="8">${escapeHtml(name)} · ${list.length} · ${sumLabel}</th></tr>${body}`;
+    })
+    .join("");
+
+  main.innerHTML = `${warnings}<table class="ledger">
+    <thead><tr><th scope="col">Project</th><th scope="col">Task</th><th scope="col">Phase</th>
+      <th scope="col">Subtask</th><th scope="col">Recorded status</th><th scope="col">Session</th>
+      <th scope="col">Model</th><th scope="col">AI credits</th></tr></thead>
+    <tbody>${blocks || '<tr class="ledger-empty"><td colspan="8">No sessions for these filters.</td></tr>'}</tbody>
+  </table>`;
+  main.querySelectorAll("[data-session]").forEach((row) => {
+    const select = (keyboard = false) => {
+      state.selectedSessionId = row.dataset.session;
+      renderResults();
+      if (keyboard) {
+        [...main.querySelectorAll("[data-session]")]
+          .find((item) => item.dataset.session === state.selectedSessionId)?.focus();
+      }
+    };
+    row.addEventListener("click", () => select());
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        select(true);
+      }
+    });
+  });
+}
+
+function clearSelection() {
+  if (!state.selectedSessionId) return;
+  state.selectedSessionId = null;
+  renderResults();
+}
+
+function chatCardFor(session) {
+  return (session.associations ?? []).map((a) => a?.card).find((card) => card);
+}
+
+function syncLayoutSelection() {
+  document.querySelector(".ledger-layout")?.classList.toggle(
+    "has-selection",
+    Boolean(state.selectedSessionId),
+  );
+}
+
+function renderDetail() {
+  const el = document.getElementById("ledger-detail");
+  if (!el) return;
+  const session = sessionsList().find((s) => s.id === state.selectedSessionId);
+  if (!session) {
+    el.innerHTML = "";
+    return;
+  }
+  const models = (session.models ?? [])
+    .map(
+      (m) =>
+        `<li>${escapeHtml(m.model ?? "Unknown")} · ${escapeHtml(String(m.calls ?? "—"))} calls · ${renderCredits({
+          value: m.credits,
+          partial: m.creditsPartial,
+        })}</li>`,
+    )
+    .join("");
+  const assoc = [...new Set((session.associations ?? []).map((a) =>
+    [a.task || a.card, a.subtask, a.phase, a.project].filter(Boolean).join(" · ")).filter(Boolean))]
+    .map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+  const number = (metric) => metric?.value == null ? "—"
+    : `${metric.partial ? "≥ " : ""}${Number(metric.value).toLocaleString()}`;
+  const when = (value) => {
+    if (!value) return "—";
+    const date = new Date(value);
+    return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleString();
+  };
+  const cardKey = chatCardFor(session);
+  const chatEnabled = window.__SHELL_FEATURES__?.chat === true;
+  const chatBtn =
+    cardKey && chatEnabled
+      ? `<button type="button" class="chat-jump" data-session-chat="${escapeHtml(session.id)}" data-card-key="${escapeHtml(cardKey)}">Chat</button>`
+      : "";
+  el.innerHTML = `
+    <div class="ledger-detail-head">
+      <div>
+        <p class="kicker">${escapeHtml(session.status ?? "—")} · last recorded</p>
+        <h2>${escapeHtml(session.id)}</h2>
+      </div>
+      <button type="button" class="ledger-detail-close" data-session-close aria-label="Close">×</button>
+    </div>
+    ${chatBtn ? `<div class="ledger-detail-actions">${chatBtn}</div>` : ""}
+    <dl class="detail-grid">
+      <dt>Task</dt><dd>${escapeHtml(label(session, "task"))}</dd>
+      <dt>Project</dt><dd>${escapeHtml(label(session, "project"))}</dd>
+      <dt>Phase</dt><dd>${escapeHtml(label(session, "phase"))}</dd>
+      <dt>Subtask</dt><dd>${escapeHtml(label(session, "subtask"))}</dd>
+      <dt>Repository</dt><dd>${escapeHtml(session.repository || "Unknown")}</dd>
+      <dt>Calls</dt><dd>${escapeHtml(session.calls == null ? "—" : Number(session.calls).toLocaleString())}</dd>
+      <dt>AI credits</dt><dd>${renderCredits(session.credits)}</dd>
+      <dt>Cache read</dt><dd>${escapeHtml(number(session.cache?.read))}</dd>
+      <dt>Cache write</dt><dd>${escapeHtml(number(session.cache?.write))}</dd>
+      <dt>Started</dt><dd>${escapeHtml(when(session.startedAt))}</dd>
+      <dt>Last recorded</dt><dd>${escapeHtml(when(session.lastRecordedAt))}</dd>
+      <dt>Sources</dt><dd>${escapeHtml((session.sources ?? []).join(", ") || "—")}</dd>
+    </dl>
+    <h3>Models</h3>
+    <ul>${models || "<li>—</li>"}</ul>
+    <h3>Associations</h3>
+    <ul>${assoc || "<li>—</li>"}</ul>
+  `;
+}
+
+function renderResults() {
+  const rows = filteredSessions();
+  if (state.selectedSessionId && !rows.some((session) => session.id === state.selectedSessionId)) {
+    state.selectedSessionId = null;
+  }
+  const count = document.querySelector("#toolbar [data-sessions-count]");
+  if (count) count.textContent = `${rows.length} sessions`;
+  const advanced = document.querySelector("#toolbar [data-advanced-toggle]");
+  const activeFilters = Number(state.task !== "all") + Number(state.model !== "all") + Number(state.creditsOnly);
+  if (advanced) advanced.textContent = `More filters${activeFilters ? ` (${activeFilters})` : ""}`;
+  document.querySelectorAll("#toolbar [data-group]").forEach((button) => {
+    const selected = button.dataset.group === state.groupBy;
+    button.classList.toggle("on", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+  syncLayoutSelection();
+  renderTable(rows);
+  renderDetail();
+}
+
+function render() {
+  if (window.__SHELL_FEATURES__ && !window.__SHELL_FEATURES__.sessions) return;
+  renderToolbar(filteredSessions());
+  renderResults();
+}
+
+async function loadSessions() {
+  if (window.__SHELL_FEATURES__ && !window.__SHELL_FEATURES__.sessions) return;
+  state.loading = true;
+  state.error = null;
+  render();
+  try {
+    const res = await fetch("/api/sessions", { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error?.message || res.statusText || "Sessions unavailable");
+    }
+    if (!Array.isArray(data?.sessions) || (data.warnings != null && !Array.isArray(data.warnings))) {
+      throw new Error("Invalid sessions response");
+    }
+    state.payload = data;
+  } catch (err) {
+    state.error = err.message || String(err);
+    state.payload = null;
+  } finally {
+    state.loading = false;
+    render();
+  }
+}
+
+function bind() {
+  const root = document.getElementById("run-sessions") || document.body;
+  root.addEventListener("change", (event) => {
+    const t = event.target;
+    if (!(t instanceof HTMLElement)) return;
+    const key = t.dataset.filter;
+    if (!key) return;
+    if (key === "creditsOnly") state.creditsOnly = t.checked;
+    else state[key] = t.value;
+    renderResults();
+  });
+  root.addEventListener("input", (event) => {
+    const t = event.target;
+    if (t?.dataset?.filter === "q") {
+      state.q = t.value;
+      renderResults();
+    }
+  });
+  root.addEventListener("click", (event) => {
+    if (event.target.closest("[data-session-close]")) {
+      clearSelection();
+      return;
+    }
+    const chatJump = event.target.closest("[data-session-chat]");
+    if (chatJump?.dataset.cardKey) {
+      window.dispatchEvent(
+        new CustomEvent("jarvis:select-card", {
+          detail: {
+            cardKey: chatJump.dataset.cardKey,
+            openPipeline: true,
+            sessionId: chatJump.dataset.sessionChat || null,
+          },
+        }),
+      );
+      return;
+    }
+    const group = event.target.closest("[data-group]");
+    if (group) {
+      state.groupBy = group.dataset.group;
+      renderResults();
+      return;
+    }
+    const advanced = event.target.closest("[data-advanced-toggle]");
+    if (advanced) {
+      state.advancedOpen = !state.advancedOpen;
+      advanced.setAttribute("aria-expanded", String(state.advancedOpen));
+      document.getElementById("sessions-advanced-filters").hidden = !state.advancedOpen;
+      return;
+    }
+    if (event.target.closest("[data-sessions-retry]")) loadSessions();
+  });
+  root.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (event.target.closest("input, select, textarea, [contenteditable]")) return;
+    if (!state.selectedSessionId) return;
+    event.preventDefault();
+    clearSelection();
+  });
+}
+
+function maybeInit() {
+  const features = window.__SHELL_FEATURES__;
+  if (features && features.sessions === false) return;
+  // Wait for app boot to publish features; retry briefly.
+  if (!features) {
+    setTimeout(maybeInit, 50);
+    return;
+  }
+  if (!features.sessions) return;
+  bind();
+  loadSessions();
+}
+
+maybeInit();

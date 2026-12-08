@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POC · Settings draft / Auto Sesja counter</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --pop: #141820;
+      --line: rgba(255,255,255,0.12);
+      --g100: #d7dbe3;
+      --g300: #8b93a3;
+      --g500: #5c6575;
+      --white: #f3f5f8;
+      --accent: #59cef8;
+      --on: #34d048;
+      --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      --sans: "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(800px 380px at 80% 0%, rgba(89,206,248,0.08), transparent 50%),
+        var(--bg);
+      color: var(--white);
+      font: 400 14px/1.4 var(--sans);
+    }
+    .frame { max-width: 440px; margin: 0 auto; padding: 24px 14px 120px; }
+    .note {
+      margin: 0 0 12px;
+      color: var(--g300);
+      font: 500 0.7rem/1.4 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .note strong { color: var(--accent); }
+    .pop {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--pop);
+      box-shadow: 0 18px 48px rgba(0,0,0,0.45);
+      overflow: hidden;
+      max-height: min(72vh, 640px);
+      display: flex;
+      flex-direction: column;
+    }
+    .pop-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; border-bottom: 1px solid var(--line); flex: none;
+    }
+    .pop-head .kicker {
+      color: var(--accent); font: 700 0.72rem/1 var(--mono); letter-spacing: 0.14em;
+    }
+    .pop-head .close {
+      width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line);
+      background: transparent; color: var(--g300); cursor: pointer;
+    }
+    .body { padding: 12px 14px 16px; overflow: auto; }
+    button { font: inherit; color: inherit; }
+    .icon {
+      width: 32px; height: 32px; display: grid; place-items: center; padding: 0;
+      border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,0.04);
+      cursor: pointer; flex: none;
+    }
+    .icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .icon.on { color: var(--on); border-color: color-mix(in srgb, var(--on) 50%, transparent); background: color-mix(in srgb, var(--on) 12%, transparent); }
+    .icon[data-implement] svg { fill: currentColor; stroke: none; }
+    h3 {
+      margin: 0 0 8px; font: 600 11px/1 var(--mono); letter-spacing: 0.12em;
+      text-transform: uppercase; color: var(--accent);
+    }
+    .block { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .block:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+    .src {
+      display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
+      padding: 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px;
+      background: rgba(255,255,255,0.02);
+    }
+    .src .edit { display: flex; gap: 8px; align-items: center; min-width: 0; }
+    .src .dot { width: 10px; height: 10px; border-radius: 999px; flex: none; }
+    .src input[type=text] {
+      flex: 1; min-width: 0; height: 30px; border: 1px solid var(--line); border-radius: 6px;
+      background: transparent; color: var(--g100); padding: 0 8px;
+    }
+    .src input[type=color] { width: 36px; height: 30px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: transparent; }
+    .add {
+      height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+      background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent);
+      font: 500 12px var(--sans); cursor: pointer;
+    }
+    .draft {
+      margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--line);
+      color: var(--g300); font: 500 0.72rem/1.45 var(--mono); white-space: pre-wrap;
+    }
+
+    /* ——— A: fused counter on Auto Sesja row (soft cards) ——— */
+    .a-rows { display: grid; gap: 8px; }
+    .a-row {
+      display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center;
+      padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px;
+      background: rgba(255,255,255,0.025);
+    }
+    .a-row strong { font: 600 14px/1.2 var(--sans); }
+    .a-ops { display: inline-flex; gap: 6px; align-items: center; }
+    .a-meter {
+      display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 4px 0 8px;
+      border: 1px solid var(--line); border-radius: 8px; font: 600 12px/1 var(--mono);
+    }
+    .a-meter button {
+      width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent;
+      color: var(--g300); cursor: pointer;
+    }
+    .a-meter button:hover { color: var(--accent); background: rgba(89,206,248,0.1); }
+    .a-meter input {
+      width: 2.4rem; border: 0; background: transparent; color: var(--white);
+      font: 700 12px/1 var(--mono); text-align: center;
+    }
+    .a-meter .used { color: var(--g300); font-weight: 500; margin-right: 2px; }
+
+    /* ——— B: ledger — no cards, hairlines, ON/OFF text ——— */
+    .b-rows { display: grid; }
+    .b-row {
+      display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: baseline;
+      padding: 14px 2px; border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .b-row:last-child { border-bottom: 0; }
+    .b-name { font: 600 13px/1.2 var(--sans); }
+    .b-sub { margin-top: 4px; color: var(--g500); font: 500 11px/1.3 var(--mono); }
+    .b-budget {
+      display: inline-flex; align-items: baseline; gap: 4px; margin-top: 6px;
+      font: 500 12px/1 var(--mono); color: var(--g300);
+    }
+    .b-budget input {
+      width: 3rem; border: 0; border-bottom: 1px solid var(--accent); background: transparent;
+      color: var(--accent); font: 700 16px/1 var(--mono); text-align: left; padding: 0;
+    }
+    .b-ops { display: inline-flex; gap: 10px; align-items: center; }
+    .b-power {
+      border: 0; background: transparent; cursor: pointer; padding: 0;
+      font: 700 11px/1 var(--mono); letter-spacing: 0.08em; color: var(--g500);
+    }
+    .b-power.on { color: var(--on); }
+    .b-run {
+      border: 0; background: transparent; cursor: pointer; padding: 0;
+      font: 600 11px/1 var(--mono); color: var(--accent); letter-spacing: 0.06em;
+    }
+    .b-src .src { border: 0; border-radius: 0; padding: 10px 2px; background: transparent; border-bottom: 1px solid rgba(255,255,255,0.08); }
+    .b-src .add { border-style: dashed; background: transparent; }
+
+    /* ——— C: budget hero + chip rows ——— */
+    .c-hero {
+      position: relative; padding: 18px 16px 16px; border-radius: 14px; margin-bottom: 12px;
+      background:
+        radial-gradient(120px 80px at 90% 20%, rgba(52,208,72,0.18), transparent 60%),
+        linear-gradient(160deg, rgba(89,206,248,0.12), rgba(0,0,0,0.2));
+      border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+    }
+    .c-hero .label { font: 600 11px/1 var(--mono); letter-spacing: 0.14em; color: var(--accent); text-transform: uppercase; }
+    .c-hero .big {
+      display: flex; align-items: flex-end; gap: 6px; margin-top: 10px;
+    }
+    .c-hero .big input {
+      width: 4.5rem; border: 0; background: transparent; color: var(--white);
+      font: 700 42px/0.9 var(--mono); padding: 0;
+      appearance: textfield; -moz-appearance: textfield;
+    }
+    .c-hero .big input::-webkit-outer-spin-button,
+    .c-hero .big input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+    .c-hero .big .of { color: var(--g300); font: 500 14px/1.2 var(--mono); padding-bottom: 8px; }
+    .c-hero-power { position: absolute; top: 14px; right: 14px; }
+    .c-hero .steppers { display: grid; gap: 2px; padding-bottom: 8px; }
+    .c-hero .steppers button {
+      width: 22px; height: 18px; padding: 0; border-radius: 5px; border: 1px solid var(--line);
+      background: rgba(255,255,255,0.04); color: var(--g300); cursor: pointer; font-size: 9px; line-height: 1;
+    }
+    .c-hero .steppers button:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+    .switcher {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 20;
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.22); background: rgba(10,12,18,0.92);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.45); backdrop-filter: blur(8px);
+    }
+    .switcher button {
+      width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--line);
+      background: rgba(255,255,255,0.06); cursor: pointer;
+    }
+    .switcher .meta { min-width: 220px; text-align: center; font: 600 0.78rem/1.2 var(--mono); }
+    .switcher .meta span { display: block; color: var(--g300); font-weight: 500; font-size: 0.68rem; margin-top: 3px; }
+  </style>
+</head>
+<body>
+  <!--
+    Question: how should Settings look with Auto Sesja counter on-row, no Save/Saved, apply on close?
+    Three variants via ?variant=A|B|C
+  -->
+  <div class="frame">
+    <p class="note">POC · <strong>draft settings</strong> · apply on close · no Save chrome</p>
+    <div class="pop" role="dialog" aria-labelledby="settings-title">
+      <header class="pop-head">
+        <div class="kicker" id="settings-title">SETTINGS</div>
+        <button type="button" class="close" id="close" aria-label="Close · apply draft">×</button>
+      </header>
+      <div class="body" id="mount"></div>
+    </div>
+    <pre class="draft" id="dump"></pre>
+  </div>
+
+  <div class="switcher" role="group" aria-label="Prototype variant">
+    <button type="button" id="prev" aria-label="Previous variant">←</button>
+    <div class="meta" id="label">A</div>
+    <button type="button" id="next" aria-label="Next variant">→</button>
+  </div>
+
+  <script type="module">
+    const ICON_POWER = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M6.5 5.5a8 8 0 1 0 11 0"/></svg>`;
+    const ICON_RUN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor" stroke="none"/></svg>`;
+    const ICON_TRASH = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2M8 7l1 12h6l1-12"/></svg>`;
+
+    const VARIANTS = [
+      { key: "A", name: "Fused meter rows" },
+      { key: "B", name: "Ledger / no cards" },
+      { key: "C", name: "Budget hero + chips" },
+    ];
+
+    const applied = {
+      dispatch: { on: false, cap: 10, used: 2 },
+      intake: { on: false },
+      pr: { on: false },
+      skills: [{ label: "brain", color: "#59cef8" }],
+      projects: [{ label: "Project A", color: "#34d048" }],
+    };
+    let draft = structuredClone(applied);
+    let dirty = false;
+
+    const mount = document.getElementById("mount");
+    const dump = document.getElementById("dump");
+    const label = document.getElementById("label");
+
+    function params() {
+      return new URL(location.href).searchParams;
+    }
+    function currentKey() {
+      const k = (params().get("variant") || "A").toUpperCase();
+      return VARIANTS.some((v) => v.key === k) ? k : "A";
+    }
+    function setVariant(key) {
+      const url = new URL(location.href);
+      url.searchParams.set("variant", key);
+      history.replaceState(null, "", url);
+      render();
+    }
+    function cycle(dir) {
+      const i = VARIANTS.findIndex((v) => v.key === currentKey());
+      const next = VARIANTS[(i + dir + VARIANTS.length) % VARIANTS.length];
+      setVariant(next.key);
+    }
+
+    function paintDump() {
+      dump.textContent =
+        `draft ${dirty ? "(dirty · applies on close)" : "(clean)"}\n` +
+        JSON.stringify(
+          {
+            autoSesja: { on: draft.dispatch.on, used: draft.dispatch.used, cap: draft.dispatch.cap },
+            newTask: draft.intake.on,
+            pullRequest: draft.pr.on,
+            applied,
+          },
+          null,
+          2,
+        );
+    }
+
+    function sourcesHtml(extraClass = "") {
+      const row = (item, color) => `
+        <div class="src">
+          <div class="edit">
+            <span class="dot" style="background:${color}"></span>
+            <input type="text" value="${item.label}" readonly />
+            <input type="color" value="${item.color}" disabled />
+          </div>
+          <button type="button" class="icon" aria-label="Remove">${ICON_TRASH}</button>
+        </div>`;
+      return `
+        <section class="block ${extraClass}">
+          <h3>Skills</h3>
+          ${draft.skills.map((s) => row(s, s.color)).join("")}
+          <button type="button" class="add">Add skill</button>
+        </section>
+        <section class="block ${extraClass}">
+          <h3>Repositories</h3>
+          ${draft.projects.map((p) => row(p, p.color)).join("")}
+          <button type="button" class="add">Add repository</button>
+        </section>`;
+    }
+
+    function bindCap(input) {
+      input?.addEventListener("input", () => {
+        const n = Number(input.value);
+        if (Number.isSafeInteger(n) && n >= 1) {
+          draft.dispatch.cap = n;
+          dirty = true;
+          paintDump();
+        }
+      });
+    }
+    function bindPower(btn, key) {
+      btn?.addEventListener("click", () => {
+        draft[key].on = !draft[key].on;
+        dirty = true;
+        render();
+      });
+    }
+    function bindRun(btn) {
+      btn?.addEventListener("click", () => {
+        dump.textContent = `▶ run queued immediately (not deferred)\n\n` + dump.textContent;
+      });
+    }
+
+    function variantA() {
+      return `
+        <section class="block">
+          <h3>Automation</h3>
+          <div class="a-rows">
+            <article class="a-row">
+              <strong>Auto Sesja</strong>
+              <div class="a-ops">
+                <div class="a-meter" title="Daily launch budget">
+                  <span class="used">${draft.dispatch.used}</span><span>/</span>
+                  <button type="button" data-step="-1" aria-label="Decrease">−</button>
+                  <input name="cap" type="number" min="1" value="${draft.dispatch.cap}" />
+                  <button type="button" data-step="1" aria-label="Increase">+</button>
+                </div>
+                <button type="button" class="icon power ${draft.dispatch.on ? "on" : ""}" data-key="dispatch" aria-pressed="${draft.dispatch.on}">${ICON_POWER}</button>
+              </div>
+            </article>
+            <article class="a-row">
+              <strong>New Task</strong>
+              <div class="a-ops">
+                <button type="button" class="icon" data-implement="1" data-run>${ICON_RUN}</button>
+                <button type="button" class="icon power ${draft.intake.on ? "on" : ""}" data-key="intake" aria-pressed="${draft.intake.on}">${ICON_POWER}</button>
+              </div>
+            </article>
+            <article class="a-row">
+              <strong>Pull Request</strong>
+              <div class="a-ops">
+                <button type="button" class="icon" data-implement="1" data-run>${ICON_RUN}</button>
+                <button type="button" class="icon power ${draft.pr.on ? "on" : ""}" data-key="pr" aria-pressed="${draft.pr.on}">${ICON_POWER}</button>
+              </div>
+            </article>
+          </div>
+        </section>
+        ${sourcesHtml()}`;
+    }
+
+    function variantB() {
+      return `
+        <section class="block">
+          <h3>Automation</h3>
+          <div class="b-rows">
+            <article class="b-row">
+              <div>
+                <div class="b-name">Auto Sesja</div>
+                <div class="b-budget">
+                  <span>${draft.dispatch.used} used · cap</span>
+                  <input name="cap" type="number" min="1" value="${draft.dispatch.cap}" />
+                </div>
+              </div>
+              <div class="b-ops">
+                <button type="button" class="b-power ${draft.dispatch.on ? "on" : ""}" data-key="dispatch">${draft.dispatch.on ? "ON" : "OFF"}</button>
+              </div>
+            </article>
+            <article class="b-row">
+              <div>
+                <div class="b-name">New Task</div>
+                <div class="b-sub">intake schedule</div>
+              </div>
+              <div class="b-ops">
+                <button type="button" class="b-run" data-run>RUN</button>
+                <button type="button" class="b-power ${draft.intake.on ? "on" : ""}" data-key="intake">${draft.intake.on ? "ON" : "OFF"}</button>
+              </div>
+            </article>
+            <article class="b-row">
+              <div>
+                <div class="b-name">Pull Request</div>
+                <div class="b-sub">discovery schedule</div>
+              </div>
+              <div class="b-ops">
+                <button type="button" class="b-run" data-run>RUN</button>
+                <button type="button" class="b-power ${draft.pr.on ? "on" : ""}" data-key="pr">${draft.pr.on ? "ON" : "OFF"}</button>
+              </div>
+            </article>
+          </div>
+        </section>
+        ${sourcesHtml("b-src")}`;
+    }
+
+    function variantC() {
+      return `
+        <section class="block">
+          <div class="c-hero">
+            <div class="label">Auto Sesja</div>
+            <button type="button" class="icon power c-hero-power ${draft.dispatch.on ? "on" : ""}" data-key="dispatch" aria-pressed="${draft.dispatch.on}">${ICON_POWER}</button>
+            <div class="big">
+              <input name="cap" type="number" min="1" value="${draft.dispatch.cap}" />
+              <div class="steppers" role="group" aria-label="Adjust daily limit">
+                <button type="button" data-step="1" aria-label="Increase">▲</button>
+                <button type="button" data-step="-1" aria-label="Decrease">▼</button>
+              </div>
+              <span class="of">/ day · ${draft.dispatch.used} used</span>
+            </div>
+          </div>
+          <div class="a-rows" style="margin-top:12px">
+            <article class="a-row">
+              <strong>New Task</strong>
+              <div class="a-ops">
+                <button type="button" class="icon" data-implement="1" data-run>${ICON_RUN}</button>
+                <button type="button" class="icon power ${draft.intake.on ? "on" : ""}" data-key="intake">${ICON_POWER}</button>
+              </div>
+            </article>
+            <article class="a-row">
+              <strong>Pull Request</strong>
+              <div class="a-ops">
+                <button type="button" class="icon" data-implement="1" data-run>${ICON_RUN}</button>
+                <button type="button" class="icon power ${draft.pr.on ? "on" : ""}" data-key="pr">${ICON_POWER}</button>
+              </div>
+            </article>
+          </div>
+        </section>
+        ${sourcesHtml()}`;
+    }
+
+    function render() {
+      const key = currentKey();
+      const meta = VARIANTS.find((v) => v.key === key);
+      label.innerHTML = `${meta.key}<span>${meta.name}</span>`;
+      mount.innerHTML = key === "B" ? variantB() : key === "C" ? variantC() : variantA();
+
+      bindCap(mount.querySelector("[name=cap]"));
+      mount.querySelectorAll("[data-key]").forEach((btn) => bindPower(btn, btn.dataset.key));
+      mount.querySelectorAll("[data-run]").forEach(bindRun);
+      mount.querySelectorAll("[data-step]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          draft.dispatch.cap = Math.max(1, draft.dispatch.cap + Number(btn.dataset.step));
+          dirty = true;
+          render();
+        });
+      });
+      paintDump();
+    }
+
+    document.getElementById("prev").addEventListener("click", () => cycle(-1));
+    document.getElementById("next").addEventListener("click", () => cycle(1));
+    document.getElementById("close").addEventListener("click", () => {
+      Object.assign(applied.dispatch, structuredClone(draft.dispatch));
+      Object.assign(applied.intake, structuredClone(draft.intake));
+      Object.assign(applied.pr, structuredClone(draft.pr));
+      dirty = false;
+      paintDump();
+      dump.textContent = `applied on close ✓\n\n` + dump.textContent;
+    });
+    window.addEventListener("keydown", (e) => {
+      const t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (e.key === "ArrowLeft") cycle(-1);
+      if (e.key === "ArrowRight") cycle(1);
+    });
+
+    render();
+  </script>
+</body>
+</html>

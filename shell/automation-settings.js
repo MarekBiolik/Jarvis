@@ -1,0 +1,352 @@
+import { apiJson } from "./lib/http.js";
+
+/** Settings · Automation — C hero for Auto Sesja; Task/PR keep soft rows. Draft until panel close. */
+const MANUAL_ROWS = [
+  { id: "intake", label: "New Task" },
+  { id: "pr", label: "Pull Request" },
+];
+
+const ICON_POWER = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M6.5 5.5a8 8 0 1 0 11 0"/></svg>`;
+const ICON_RUN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor" stroke="none"/></svg>`;
+const ICON_CHEV_UP = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg>`;
+const ICON_CHEV_DOWN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg>`;
+
+/** @type {null | { baseline: object, draft: object, root: HTMLElement }} */
+let session = null;
+
+function cloneServices(state) {
+  return {
+    dispatch: {
+      available: state.dispatch?.available === true,
+      paused: state.dispatch?.paused !== false,
+      dailyCap: Number.isSafeInteger(state.dispatch?.dailyCap) ? state.dispatch.dailyCap : null,
+      dailyCount: Number.isSafeInteger(state.dispatch?.dailyCount) ? state.dispatch.dailyCount : null,
+      error: state.dispatch?.error ?? null,
+    },
+    intake: {
+      available: state.intake?.available === true,
+      paused: state.intake?.paused !== false,
+      error: state.intake?.error ?? null,
+    },
+    pr: {
+      available: state.pr?.available === true,
+      paused: state.pr?.paused !== false,
+      error: state.pr?.error ?? null,
+    },
+  };
+}
+
+function settingsPopScrollRoot(from) {
+  return from?.closest?.(".run-settings-pop") || null;
+}
+
+function restorePopScroll(pop, scrollTop) {
+  if (!pop) return;
+  const apply = () => {
+    pop.scrollTop = scrollTop;
+  };
+  apply();
+  requestAnimationFrame(() => {
+    apply();
+    requestAnimationFrame(apply);
+  });
+}
+
+function enabledOf(service) {
+  return service?.available === true && service.paused === false;
+}
+
+function setPowerUi(power, { on, available, readOnly, label }) {
+  if (!power) return;
+  power.classList.toggle("on", on);
+  power.setAttribute("aria-pressed", String(on));
+  power.title = on ? "Turn off (schedule paused)" : "Turn on (schedule active)";
+  power.setAttribute("aria-label", on ? `Turn off ${label}` : `Turn on ${label}`);
+  power.disabled = readOnly || !available;
+  power.dataset.enabled = on ? "1" : "0";
+}
+
+function applyServiceError(article, service) {
+  const err = article.querySelector(".automation-error");
+  if (service?.error) {
+    if (err) err.textContent = service.error;
+    else {
+      const copy = article.querySelector(".automation-copy") || article;
+      const next = document.createElement("p");
+      next.className = "automation-error";
+      next.textContent = service.error;
+      copy.append(next);
+    }
+  } else if (err) {
+    err.remove();
+  }
+}
+
+function applyRowUi(root, draft, readOnly) {
+  const dispatch = draft.dispatch;
+  const hero = root.querySelector('[data-automation-row="dispatch"]');
+  if (hero) {
+    const on = enabledOf(dispatch);
+    hero.classList.toggle("is-on", on);
+    applyServiceError(hero, dispatch);
+    setPowerUi(hero.querySelector(".automation-power"), {
+      on,
+      available: dispatch.available === true,
+      readOnly,
+      label: "Auto Sesja",
+    });
+    const cap = hero.querySelector("[name=dailyCap]");
+    const used = hero.querySelector("[data-usage-count]");
+    const steppers = hero.querySelectorAll("[data-cap-step]");
+    if (cap && Number.isSafeInteger(dispatch.dailyCap)) cap.value = String(dispatch.dailyCap);
+    const capDisabled = readOnly || !dispatch.available || dispatch.dailyCap == null;
+    if (cap) cap.disabled = capDisabled;
+    for (const btn of steppers) btn.disabled = capDisabled;
+    if (used) {
+      used.textContent = dispatch.dailyCount == null ? "—" : String(dispatch.dailyCount);
+    }
+  }
+
+  for (const row of MANUAL_ROWS) {
+    const service = draft[row.id];
+    const available = service?.available === true;
+    const on = enabledOf(service);
+    const article = root.querySelector(`[data-automation-row="${row.id}"]`);
+    if (!article) continue;
+    article.classList.toggle("is-on", on);
+    applyServiceError(article, service);
+    setPowerUi(article.querySelector(".automation-power"), {
+      on,
+      available,
+      readOnly,
+      label: row.label,
+    });
+    const run = article.querySelector(".automation-run");
+    if (run) run.disabled = readOnly || !available;
+  }
+}
+
+async function postAutomation(body) {
+  await apiJson("/api/automation", {
+    method: "POST",
+    body,
+    writeIntent: window.__SHELL_CONFIG__?.writeIntent,
+  });
+}
+
+export async function loadAutomationSettings(root, { quiet = false } = {}) {
+  if (!root) return false;
+  session = null;
+  if (!quiet) root.textContent = "Loading automation settings…";
+  try {
+    const state = await apiJson("/api/automation");
+    render(root, state);
+    return true;
+  } catch (error) {
+    root.replaceChildren();
+    const message = document.createElement("p");
+    message.setAttribute("role", "alert");
+    message.textContent = `Automation settings unavailable: ${error.message}`;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "orbit-settings-primary";
+    retry.textContent = "Retry";
+    retry.addEventListener("click", () => loadAutomationSettings(root));
+    root.append(message, retry);
+    return false;
+  }
+}
+
+/** Persist draft toggles/cap when the settings panel closes. Manual ▶ runs stay immediate. */
+export async function flushAutomationSettings(root = session?.root) {
+  if (!session || (root && session.root !== root)) return true;
+  const { baseline, draft } = session;
+  const readOnly = window.__SHELL_CONFIG__?.readOnly === true;
+  if (readOnly) {
+    session = null;
+    return true;
+  }
+
+  const ops = ["dispatch", ...MANUAL_ROWS.map((r) => r.id)];
+  try {
+    if (
+      Number.isSafeInteger(draft.dispatch.dailyCap) &&
+      draft.dispatch.dailyCap !== baseline.dispatch.dailyCap
+    ) {
+      if (draft.dispatch.dailyCap < 1) {
+        session.root.querySelector("[name=dailyCap]")?.focus();
+        return false;
+      }
+      await postAutomation({ operation: "dailyCap", value: draft.dispatch.dailyCap });
+      baseline.dispatch.dailyCap = draft.dispatch.dailyCap;
+    }
+
+    for (const id of ops) {
+      const nextOn = enabledOf(draft[id]);
+      const prevOn = enabledOf(baseline[id]);
+      if (nextOn === prevOn) continue;
+      if (draft[id].available !== true) continue;
+      await postAutomation({ operation: id, enabled: nextOn });
+      baseline[id].paused = !nextOn;
+      draft[id].paused = !nextOn;
+    }
+    session = null;
+    return true;
+  } catch (error) {
+    const status = session.root.querySelector("[data-automation-status]");
+    if (status) {
+      status.hidden = false;
+      status.textContent = `Not saved: ${error.message}`;
+    }
+    return false;
+  }
+}
+
+function makePower(rowId, draft, readOnly, root, status) {
+  const power = document.createElement("button");
+  power.type = "button";
+  power.className = "orbit-settings-icon automation-power";
+  power.dataset.automation = rowId;
+  power.innerHTML = ICON_POWER;
+  power.addEventListener("click", () => {
+    const on = power.dataset.enabled === "1";
+    draft[rowId].paused = on;
+    status.hidden = true;
+    status.textContent = "";
+    applyRowUi(root, draft, readOnly);
+  });
+  return power;
+}
+
+function render(root, state) {
+  const readOnly = window.__SHELL_CONFIG__?.readOnly === true;
+  const pop = settingsPopScrollRoot(root);
+  const scrollTop = pop?.scrollTop ?? 0;
+  if (root.contains(document.activeElement)) {
+    document.activeElement.blur();
+  }
+
+  const baseline = cloneServices(state);
+  const draft = cloneServices(state);
+  session = { baseline, draft, root };
+
+  root.innerHTML = `
+    <section class="automation-settings" aria-labelledby="automation-title">
+      <h3 id="automation-title">Automation</h3>
+      <div class="automation-rows"></div>
+      <p class="settings-status" data-automation-status role="status" hidden></p>
+    </section>`;
+
+  const status = root.querySelector("[data-automation-status]");
+  const list = root.querySelector(".automation-rows");
+
+  // Auto Sesja — budget hero (variant C), old power button.
+  const hero = document.createElement("article");
+  hero.className = "automation-hero settings-row";
+  hero.dataset.automationRow = "dispatch";
+
+  const heroLabel = document.createElement("div");
+  heroLabel.className = "automation-hero-label";
+  heroLabel.textContent = "Auto Sesja";
+
+  const power = makePower("dispatch", draft, readOnly, root, status);
+  power.classList.add("automation-hero-power");
+
+  const big = document.createElement("div");
+  big.className = "automation-hero-big";
+
+  const cap = document.createElement("input");
+  cap.name = "dailyCap";
+  cap.type = "number";
+  cap.min = "1";
+  cap.step = "1";
+  cap.required = true;
+  cap.inputMode = "numeric";
+  cap.setAttribute("aria-label", "Daily agent launch limit");
+  cap.addEventListener("input", () => {
+    const value = Number(cap.value);
+    draft.dispatch.dailyCap = Number.isSafeInteger(value) ? value : draft.dispatch.dailyCap;
+    status.hidden = true;
+    status.textContent = "";
+  });
+
+  const steppers = document.createElement("div");
+  steppers.className = "automation-cap-steppers";
+  steppers.setAttribute("role", "group");
+  steppers.setAttribute("aria-label", "Adjust daily limit");
+
+  const bump = (delta) => {
+    const cur = Number.isSafeInteger(draft.dispatch.dailyCap) ? draft.dispatch.dailyCap : 1;
+    draft.dispatch.dailyCap = Math.max(1, cur + delta);
+    cap.value = String(draft.dispatch.dailyCap);
+    status.hidden = true;
+    status.textContent = "";
+  };
+
+  const up = document.createElement("button");
+  up.type = "button";
+  up.className = "automation-cap-step";
+  up.dataset.capStep = "1";
+  up.setAttribute("aria-label", "Increase daily limit");
+  up.innerHTML = ICON_CHEV_UP;
+  up.addEventListener("click", () => bump(1));
+
+  const down = document.createElement("button");
+  down.type = "button";
+  down.className = "automation-cap-step";
+  down.dataset.capStep = "-1";
+  down.setAttribute("aria-label", "Decrease daily limit");
+  down.innerHTML = ICON_CHEV_DOWN;
+  down.addEventListener("click", () => bump(-1));
+
+  steppers.append(up, down);
+
+  const of = document.createElement("span");
+  of.className = "automation-hero-of";
+  of.innerHTML = `/ day · <span data-usage-count></span> used`;
+
+  big.append(cap, steppers, of);
+  hero.append(heroLabel, power, big);
+  list.append(hero);
+
+  for (const row of MANUAL_ROWS) {
+    const article = document.createElement("article");
+    article.className = "automation-row settings-row";
+    article.dataset.automationRow = row.id;
+
+    const copy = document.createElement("div");
+    copy.className = "automation-copy";
+    const title = document.createElement("strong");
+    title.textContent = row.label;
+    copy.append(title);
+
+    const ops = document.createElement("div");
+    ops.className = "automation-ops";
+
+    const run = document.createElement("button");
+    run.type = "button";
+    run.className = "orbit-settings-icon automation-run";
+    run.dataset.automation = row.id;
+    run.dataset.implement = "1";
+    run.title = "Run once now (manual)";
+    run.setAttribute("aria-label", `Run ${row.label} once now`);
+    run.innerHTML = ICON_RUN;
+    run.addEventListener("click", async () => {
+      status.hidden = true;
+      status.textContent = "";
+      try {
+        await postAutomation({ operation: row.id, run: true });
+      } catch (error) {
+        status.hidden = false;
+        status.textContent = `Run failed: ${error.message}`;
+      }
+    });
+    ops.append(run, makePower(row.id, draft, readOnly, root, status));
+
+    article.append(copy, ops);
+    list.append(article);
+  }
+
+  applyRowUi(root, draft, readOnly);
+  restorePopScroll(pop, scrollTop);
+}
