@@ -1,15 +1,14 @@
-﻿# Jarvis
+﻿# Jarvis shell
 
-## Agent skills
+## Domain
 
-### Issue tracker
+See root `README.md`, `contracts/HOST.md`, and `contracts/CHANGELOG.md`.
 
-GitHub Issues via `gh`. See `docs/agents/issue-tracker.md`.
+## Workflow
 
-### Triage labels
+- Build: `npm run build` → `shell/dist` + `shell-manifest.json`
+- Demo: `npm run demo -- --port 5212`
+- Contract probe (GET only): `npm run contract:check -- --base http://127.0.0.1:PORT`
+- Orbit scan: `npm run orbit-scan -- --sources <sources.json> --out <dir>`
 
-needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+Legacy manager core is under tag `legacy-manager` only.
