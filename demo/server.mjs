@@ -283,13 +283,25 @@ export function createState() {
       },
     ),
   );
+  const longExportSample = [
+    "date,user,repo,credits",
+    "2026-01-01,proj-a,repo-a,0.12",
+    "2026-01-02,proj-a,repo-a,—",
+    "2026-01-03,proj-b,repo-b,0.04",
+    "2026-01-04,proj-a,repo-a,0.01",
+    "2026-01-05,proj-c,repo-c,0.20",
+    "2026-01-06,proj-a,repo-a,0.00",
+    "2026-01-07,proj-b,repo-b,—",
+    "2026-01-08,proj-a,repo-a,0.07",
+    "2026-01-09,proj-c,repo-c,0.11",
+  ].join("\n");
   const recentA = [
     sdkEvent("a-1", "user.message", {
       content: "Please implement the export path.",
     }),
     sdkEvent("a-2", "assistant.message", {
       content:
-        "Working on `repo-a` with skill **brain**.\n\n```diff\n@@\n-export function legacy() {}\n+export function exportCsv() {}\n```",
+        "Working on `repo-a` with skill **brain**.\n\n### Plan\n\n- Stream ledger pages\n- Keep partial credits marked\n\n```diff\n@@\n-export function legacy() {}\n+export function exportCsv() {}\n```",
     }),
     sdkEvent("a-tool-start", "tool.execution_start", {
       toolCallId: "a-tool",
@@ -313,7 +325,9 @@ export function createState() {
     }),
     sdkEvent("a-6", "assistant.message", {
       content:
-        "Understood. Next I will ask you to pick the format, then confirm the output path.\n\nDraft header:\n\n```csv\ndate,user\n2026-01-01,proj-a\n```\n\nNothing is written until you answer the question below.",
+        "Understood. Next I will ask you to pick the format, then confirm the output path.\n\nDraft header:\n\n```csv\ndate,user\n2026-01-01,proj-a\n```\n\nSample rows for a longer paste / fold check:\n\n```csv\n" +
+        longExportSample +
+        "\n```\n\n| Column | Rule |\n| --- | --- |\n| date | ISO-8601 |\n| user | project id |\n\nNothing is written until you answer the question below.",
     }),
   ];
   return {
@@ -514,6 +528,8 @@ export function createState() {
         phase: "implement",
         project: "proj-a",
         repository: "repo-a",
+        worktree: "E:\\Work\\repo-a",
+        agent: "Copilot",
         jira_url: "https://example.com/browse/PROJ-123",
         pr: null,
         activity: { state: "waiting", since: now(), reason: "Needs input" },
@@ -676,11 +692,14 @@ export function createState() {
         hostSessions: [
           { id: "session-a" },
           { id: "session-a-archive" },
+          { id: "session-a-prior" },
+          { id: "session-a-spike" },
         ],
         older,
         events: recentA,
         snapshot: {
           busy: false,
+          tier: { effective: "standard", pending: null, activating: null },
           permissions: [
             {
               requestId: "req-tool-1",
@@ -716,7 +735,7 @@ export function createState() {
               request: {
                 message: "Fill the form for skill `brain`.",
                 requestedSchema: {
-                  required: ["path"],
+                  required: ["path", "ready"],
                   properties: {
                     path: {
                       type: "string",
@@ -728,6 +747,11 @@ export function createState() {
                       title: "Row limit",
                       default: 100,
                     },
+                    ready: {
+                      type: "boolean",
+                      title: "Accept this exact Ready action",
+                      default: true,
+                    },
                     gzip: {
                       type: "boolean",
                       title: "Compress",
@@ -736,13 +760,13 @@ export function createState() {
                     format: {
                       type: "string",
                       title: "Format",
-                      enum: ["csv", "json"],
+                      enum: ["csv", "json", "parquet"],
                       default: "csv",
                     },
                     cols: {
                       type: "array",
                       title: "Columns",
-                      items: { enum: ["date", "user"] },
+                      items: { enum: ["date", "user", "repo"] },
                       default: ["date"],
                     },
                   },
@@ -766,8 +790,8 @@ export function createState() {
           ],
           plan: "1. Wire export\n2. Add tests\n3. Open PR via skill `pr`",
         },
-        // Preview cards: create/resume stay off even if a source later sends flags.
-        create: false,
+        // Writable demo enables New; read-only profile keeps create off via shellConfig.
+        create: true,
         resume: false,
       },
       "board/PROJ-123/docs": {
@@ -828,6 +852,28 @@ export function createState() {
           }),
           sdkEvent("arch-2", "user.message", {
             content: "Continue from the archive page.",
+          }),
+        ],
+      },
+      "session-a-prior": {
+        id: "session-a-prior",
+        older: [],
+        events: [
+          sdkEvent("prior-1", "user.message", {
+            content: "Earlier spike: should the export stream or buffer?",
+          }),
+          sdkEvent("prior-2", "assistant.message", {
+            content: "We streamed page by page. Open the history icon to return here.",
+          }),
+        ],
+      },
+      "session-a-spike": {
+        id: "session-a-spike",
+        older: [],
+        events: [
+          sdkEvent("spike-1", "assistant.message", {
+            content:
+              "Throwaway spike session.\n\n```js\nfunction probe() {\n  return true;\n}\n```",
           }),
         ],
       },
@@ -996,7 +1042,18 @@ function clearRequest(session, requestId) {
 
 function targetPayload(card, session) {
   return {
-    card,
+    card: {
+      key: card.key,
+      task: card.task,
+      title: card.title ?? null,
+      phase: card.phase,
+      assigned: card.assigned ?? null,
+      retained: Boolean(card.retained),
+      project: card.project ?? null,
+      repository: card.repository ?? null,
+      worktree: card.worktree ?? card.repository ?? null,
+      agent: card.agent ?? null,
+    },
     session: session
       ? {
           id: session.id,
@@ -1935,6 +1992,23 @@ export function createDemoServer(
           code: "decide_failed",
           message: "Decision rejected by fixture",
         });
+        return;
+      }
+      if (data.type === "tier") {
+        const tier = data.tier === "high" ? "high" : data.tier === "standard" ? "standard" : null;
+        if (!tier) {
+          client.send({
+            type: "error",
+            code: "invalid_tier",
+            message: "tier must be standard or high",
+          });
+          return;
+        }
+        sess.snapshot = {
+          ...sess.snapshot,
+          tier: { effective: tier, pending: null, activating: null },
+        };
+        broadcast(state, cardKey, { type: "snapshot", ...sess.snapshot });
         return;
       }
       if (data.type === "message") {

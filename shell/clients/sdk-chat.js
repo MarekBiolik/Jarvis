@@ -439,6 +439,8 @@ export function createSdkChatClient({
           phase: card.phase ?? null,
           project: card.project ?? null,
           repository: card.repository ?? null,
+          worktree: card.worktree ?? card.repository ?? null,
+          agent: card.agent ?? null,
           assigned: card.assigned === true ? true : card.assigned === false ? false : null,
           retained: card.retained === true,
           preview: cardPreview,

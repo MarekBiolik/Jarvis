@@ -1,4 +1,5 @@
 import { escapeHtml, renderMarkdown } from "./chat-markdown.js";
+import { otherHostSessions } from "./chat-ui.js";
 
 function who(role) {
   if (role === "user") return "You";
@@ -36,34 +37,40 @@ function questionBubble(msg) {
   </div>${msg.text ? `<div class="msg-strip">${toolFold(msg)}</div>` : ""}`;
 }
 
-function sessionButtons(model) {
-  const active = model.session?.id;
-  return (model.hostSessions ?? [])
-    .map((s) => {
-      const sid = typeof s === "string" ? s : s?.id;
-      if (!sid) return "";
-      const on = sid === active ? "on" : "";
-      return `<button type="button" class="${on}" data-chat-session="${escapeHtml(sid)}">${escapeHtml(sid)}</button>`;
-    })
+const HISTORY_ICON = `<svg class="msg-history-icon" viewBox="0 0 24 24" aria-hidden="true">
+  <path fill="currentColor" d="M12.5 8v5.25l3.5 2.1-.75 1.23L11 14V8h1.5z"/>
+  <path fill="currentColor" d="M12.5 3.5a8.5 8.5 0 1 1-7.87 5.2l1.38.5A7 7 0 1 0 12.5 5V3.5z"/>
+  <path fill="currentColor" d="M7.2 3.8 4.5 6.5 7.2 9.2V7.1h2.4V5.9H7.2V3.8z"/>
+</svg>`;
+
+function sessionHistory(model, { menuOpen = false } = {}) {
+  const others = otherHostSessions(model.hostSessions, model.session?.id);
+  if (!others.length) return "";
+  const open = menuOpen ? " open" : "";
+  const expanded = menuOpen ? "true" : "false";
+  const items = others
+    .map(
+      (sid) =>
+        `<button type="button" role="menuitem" data-chat-session="${escapeHtml(sid)}">${escapeHtml(sid)}</button>`,
+    )
     .join("");
+  return `<div class="msg-history${open}" id="chat-history">
+    <button type="button" class="msg-history-toggle" data-chat-history-toggle
+      aria-expanded="${expanded}" aria-haspopup="menu"
+      title="Earlier sessions" aria-label="Earlier sessions (${others.length})">
+      ${HISTORY_ICON}
+      <span class="msg-history-badge">${others.length}</span>
+    </button>
+    <div class="msg-history-menu" role="menu" ${menuOpen ? "" : "hidden"}>
+      ${items}
+    </div>
+  </div>`;
 }
 
 export function lanesHeader(ctx) {
-  const sessions = `<div class="msg-sessions">${sessionButtons(ctx.model)}</div>`;
-  const create = ctx.model.capabilities?.createSession
-    ? `<label>New session tier <select data-chat-create-tier>
-         <option value="standard">Standard</option><option value="high">High</option>
-       </select></label><button type="button" data-chat-create>Create session</button>`
-    : "";
+  const history = sessionHistory(ctx.model, { menuOpen: Boolean(ctx.historyOpen) });
   const resume = ctx.model.capabilities?.resumeSession
     ? `<button type="button" data-chat-resume>Resume session</button>`
-    : "";
-  const debug = `<button type="button" data-toggle-debug class="msg-debug ${ctx.debugOn ? "on" : ""}">Debug</button>`;
-  const tier = ctx.model.session?.backend === "sdk" && ctx.model.tier
-    ? `<label>Fusion tier <select data-chat-tier ${ctx.model.status === "ready" ? "" : "disabled"}>
-         <option value="standard" ${(ctx.model.tier.pending ?? ctx.model.tier.activating ?? ctx.model.tier.effective) === "standard" ? "selected" : ""}>Standard</option>
-         <option value="high" ${(ctx.model.tier.pending ?? ctx.model.tier.activating ?? ctx.model.tier.effective) === "high" ? "selected" : ""}>High</option>
-       </select></label>${ctx.model.tier.error ? `<p role="alert">${escapeHtml(ctx.model.tier.error)}</p>` : ""}`
     : "";
   return `<header class="chat-head msg-head msg-head-lanes">
     <div>
@@ -72,12 +79,55 @@ export function lanesHeader(ctx) {
     </div>
     <div class="msg-side">
       <span class="msg-phase" style="color:${ctx.tone}">${escapeHtml(ctx.state)} · ${escapeHtml(ctx.phase)}</span>
-      ${sessions}
-      ${tier}${create}${resume}
-      ${debug}
+      <div class="msg-side-tools">${history}${resume}</div>
     </div>
     ${ctx.deferred || ""}${ctx.conn || ""}
   </header>`;
+}
+
+function statusWorktree(model) {
+  const label = model.target?.worktree || model.target?.repository;
+  if (!label) return "";
+  return `<span class="chat-composer-tab worktree" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`;
+}
+
+function statusAgent(model) {
+  const label =
+    model.target?.agent ||
+    (model.session?.backend === "sdk" ? "Copilot" : model.session ? "Agent" : "");
+  if (!label) return "";
+  return `<span class="chat-composer-tab agent" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`;
+}
+
+/** Tabs stuck on top of the composer shell (worktree + selected agent). */
+export function composerTabs(model) {
+  const tabs = `${statusWorktree(model)}${statusAgent(model)}`;
+  return tabs ? `<div class="chat-composer-tabs">${tabs}</div>` : "";
+}
+
+/** Fusion tier meta inside the composer shell. */
+export function composerTier(model) {
+  if (!(model.session?.backend === "sdk" && model.tier)) return "";
+  const current = model.tier.pending ?? model.tier.activating ?? model.tier.effective ?? "standard";
+  const disabled = model.status === "ready" ? "" : "disabled";
+  return `<div class="chat-composer-meta">
+    <label class="chat-composer-tier">
+      <span class="chat-composer-tier-prefix">Copilot Fusion</span>
+      <span class="chat-composer-tier-sep" aria-hidden="true">|</span>
+      <select data-chat-tier ${disabled}>
+        <option value="standard" ${current === "standard" ? "selected" : ""}>Standard</option>
+        <option value="high" ${current === "high" ? "selected" : ""}>High</option>
+      </select>
+    </label>
+    ${model.tier.error ? `<p class="chat-composer-tier-error" role="alert">${escapeHtml(model.tier.error)}</p>` : ""}
+  </div>`;
+}
+
+/** New session control — lives under Send, outside the shell. */
+export function composerNew(model) {
+  return model.capabilities?.createSession
+    ? `<button type="button" class="chat-composer-new" data-chat-create>New</button>`
+    : "";
 }
 
 function lanesBubble(msg, follow) {
