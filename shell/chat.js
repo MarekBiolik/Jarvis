@@ -1,7 +1,6 @@
 import { Idiomorph } from "./vendor/idiomorph.esm.js";
 import { escapeHtml, renderMarkdown } from "./lib/chat-markdown.js";
 import {
-  cardChromeHtml,
   composerNew,
   composerTabs,
   composerTier,
@@ -9,27 +8,7 @@ import {
   lanesThread,
 } from "./lib/chat-lanes.js";
 
-const CHAT_LAYOUT_KEY = "jarvis.chatLayout";
-const CHAT_FOCUS_KEY = "jarvis.chatFocus";
 const CHAT_WIDE_KEY = "jarvis.chatWide";
-const CHAT_LAYOUTS = new Set(["panel", "rail"]);
-
-function readChatLayout() {
-  try {
-    const value = localStorage.getItem(CHAT_LAYOUT_KEY);
-    return CHAT_LAYOUTS.has(value) ? value : "panel";
-  } catch {
-    return "panel";
-  }
-}
-
-function readChatFocus() {
-  try {
-    return localStorage.getItem(CHAT_FOCUS_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
 
 function readChatWide() {
   try {
@@ -79,8 +58,6 @@ const ui = {
   /** Field values keyed by requestId — survives decision card re-renders. */
   decisionDrafts: {},
   historyOpen: false,
-  chatLayout: readChatLayout(),
-  chatFocus: readChatFocus(),
   chatWide: readChatWide(),
 };
 
@@ -496,12 +473,11 @@ export function renderChat(model) {
     conn,
     historyOpen: ui.historyOpen,
     chatWide: ui.chatWide,
-    layout: ui.chatLayout,
   };
   const header = lanesHeader(chromeCtx);
-  syncShellChatLayout(chromeCtx);
+  syncChatWideChrome();
   const html = `
-    <div class="chat chat-layout-column chat-style-lanes chat-bubble-solid chat-layout-${ui.chatLayout}${ui.chatFocus ? " chat-focus-on" : ""}${ui.chatWide ? " chat-wide-on" : ""}">
+    <div class="chat chat-layout-column chat-style-lanes chat-bubble-solid${ui.chatWide ? " chat-wide-on" : ""}">
       <section class="chat-panel">
         ${header}
         <div class="chat-mid">
@@ -582,75 +558,18 @@ export function clearDecisionError() {
 }
 
 function syncHistoryDom(root) {
-  const roots = root
-    ? [root]
-    : [document.getElementById("view-chat"), document.getElementById("chat-shell-rail")];
-  for (const scope of roots) {
-    const wrap = scope?.querySelector(".msg-history");
-    if (!wrap) continue;
-    const menu = wrap.querySelector(".msg-history-menu");
-    const toggle = wrap.querySelector("[data-chat-history-toggle]");
-    wrap.classList.toggle("open", ui.historyOpen);
-    if (menu) menu.hidden = !ui.historyOpen;
-    toggle?.setAttribute("aria-expanded", ui.historyOpen ? "true" : "false");
-  }
+  const scope = root || document.getElementById("view-chat");
+  const wrap = scope?.querySelector(".msg-history");
+  if (!wrap) return;
+  const menu = wrap.querySelector(".msg-history-menu");
+  const toggle = wrap.querySelector("[data-chat-history-toggle]");
+  wrap.classList.toggle("open", ui.historyOpen);
+  if (menu) menu.hidden = !ui.historyOpen;
+  toggle?.setAttribute("aria-expanded", ui.historyOpen ? "true" : "false");
 }
 
-function normalizeChatLayout(value) {
-  return CHAT_LAYOUTS.has(value) ? value : "panel";
-}
-
-function syncShellChatLayout(ctx) {
-  const tools = document.getElementById("chat-layout-tools");
-  const rail = document.getElementById("chat-shell-rail");
-  const focusBtn = tools?.querySelector("[data-chat-focus]");
-  const layout = normalizeChatLayout(ui.chatLayout);
-  ui.chatLayout = layout;
-  document.body.classList.toggle("chat-layout-panel", layout === "panel");
-  document.body.classList.toggle("chat-layout-rail", layout === "rail");
-  document.body.classList.toggle("chat-layout-focus", ui.chatFocus);
+function syncChatWideChrome() {
   document.body.classList.toggle("chat-layout-wide", ui.chatWide);
-  if (tools) tools.hidden = false;
-  tools?.querySelectorAll("[data-chat-layout]").forEach((btn) => {
-    const on = btn.dataset.chatLayout === layout;
-    btn.classList.toggle("on", on);
-    btn.setAttribute("aria-pressed", String(on));
-  });
-  if (focusBtn) {
-    focusBtn.classList.toggle("on", ui.chatFocus);
-    focusBtn.setAttribute("aria-pressed", String(ui.chatFocus));
-  }
-  if (!rail) return;
-  if (layout === "rail" && ctx?.model) {
-    rail.hidden = false;
-    rail.innerHTML = cardChromeHtml(ctx, { compact: true });
-    syncHistoryDom(rail);
-  } else {
-    rail.hidden = true;
-    rail.innerHTML = "";
-  }
-}
-
-export function setChatLayout(layout) {
-  layout = normalizeChatLayout(layout);
-  if (layout === ui.chatLayout) return ui.chatLayout;
-  ui.chatLayout = layout;
-  try {
-    localStorage.setItem(CHAT_LAYOUT_KEY, layout);
-  } catch {
-    /* ignore quota / private mode */
-  }
-  return ui.chatLayout;
-}
-
-export function setChatFocus(on) {
-  ui.chatFocus = Boolean(on);
-  try {
-    localStorage.setItem(CHAT_FOCUS_KEY, ui.chatFocus ? "1" : "0");
-  } catch {
-    /* ignore quota / private mode */
-  }
-  return ui.chatFocus;
 }
 
 export function setChatWide(on) {
@@ -661,17 +580,6 @@ export function setChatWide(on) {
     /* ignore quota / private mode */
   }
   return ui.chatWide;
-}
-
-export function clearShellChatLayout() {
-  document.body.classList.remove("chat-layout-panel", "chat-layout-rail", "chat-layout-focus", "chat-layout-wide");
-  const tools = document.getElementById("chat-layout-tools");
-  const rail = document.getElementById("chat-shell-rail");
-  if (tools) tools.hidden = true;
-  if (rail) {
-    rail.hidden = true;
-    rail.innerHTML = "";
-  }
 }
 
 export function bindChatView(root, handlers) {
@@ -767,22 +675,9 @@ export function bindChatView(root, handlers) {
   }, true);
 
   async function onChatClick(event) {
-    const layoutBtn = event.target.closest("[data-chat-layout]");
-    if (layoutBtn) {
-      event.preventDefault();
-      setChatLayout(layoutBtn.dataset.chatLayout);
-      handlers.rerender?.();
-      return;
-    }
     if (event.target.closest("[data-chat-wide]")) {
       event.preventDefault();
       setChatWide(!ui.chatWide);
-      handlers.rerender?.();
-      return;
-    }
-    if (event.target.closest("[data-chat-focus]")) {
-      event.preventDefault();
-      setChatFocus(!ui.chatFocus);
       handlers.rerender?.();
       return;
     }
@@ -994,5 +889,4 @@ export function bindChatView(root, handlers) {
   }
 
   el.addEventListener("click", onChatClick);
-  document.getElementById("chat-layout-tools")?.addEventListener("click", onChatClick);
 }

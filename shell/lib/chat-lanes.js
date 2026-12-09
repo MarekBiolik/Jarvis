@@ -86,16 +86,13 @@ function sessionHistory(model, { menuOpen = false } = {}) {
   </div>`;
 }
 
-export function cardChromeHtml(ctx, { compact = false } = {}) {
+export function cardChromeHtml(ctx) {
   const history = sessionHistory(ctx.model, { menuOpen: Boolean(ctx.historyOpen) });
   const resume = ctx.model.capabilities?.resumeSession
     ? `<button type="button" data-chat-resume>Resume session</button>`
     : "";
   const wide = wideToggleHtml(ctx.chatWide);
-  const cls = compact
-    ? "chat-head msg-head msg-head-lanes msg-head-rail"
-    : "chat-head msg-head msg-head-lanes";
-  return `<header class="${cls}">
+  return `<header class="chat-head msg-head msg-head-lanes">
     <div class="msg-head-inner">
       <div>
         <h2>${escapeHtml(ctx.taskLabel)}</h2>
@@ -110,8 +107,7 @@ export function cardChromeHtml(ctx, { compact = false } = {}) {
 }
 
 export function lanesHeader(ctx) {
-  const chrome = ctx.layout === "rail" ? "" : cardChromeHtml(ctx);
-  return `${chrome}${ctx.deferred || ""}${ctx.conn || ""}`;
+  return `${cardChromeHtml(ctx)}${ctx.deferred || ""}${ctx.conn || ""}`;
 }
 
 function statusWorktree(model) {
