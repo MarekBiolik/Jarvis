@@ -25,7 +25,7 @@ The browser must load UI, config, and API from **one origin** (scheme + host + p
 | `/` | `shell/dist` (`index.html`, JS, CSS) |
 | `/orbit/` | `shell/dist/orbit` (static Orbit map UI) |
 | `/shell-config.json` | Host (runtime flags, paths, write header) |
-| `/api/*` | Host (board, chat, sessions, settings, orbit) |
+| `/api/*` | Host (board, chat, sessions, workbench, settings, orbit) |
 
 Example local origin: `http://127.0.0.1:8080` — static files and `/api/board` must both answer on that host.
 
@@ -119,6 +119,7 @@ host-side automation policy.
 | Method | Path | Notes |
 | --- | --- | --- |
 | `GET` | `/api/sessions` | Host-owned AI credits; UI formats `null` as `—` and never invents a sum of zero. Optional additive fields: `repository`, `calls`, association `project`/`subtask`, and `cache.read`/`cache.write` `{ value, partial }` (see `schemas/sessions.schema.json`). Existing hosts may omit them; the UI shows `—` / Unknown. Do not bump contractVersion. |
+| `GET` | `/api/workbench` | Read-only project → task → subtask snapshot (checkouts, labs, recorded sessions, scratch branches, orphan candidates, unattributed labs). Enable only with `features.workbench`. Null scalars and failed probes render as Unknown; null collections are Unknown, distinct from `[]`. Orphan candidates are observations, not cleanup targets. Session status is recorded state. Warnings are `{ source, message }`. See `schemas/workbench.schema.json`. Do not bump contractVersion. |
 | `GET`/`PUT` | `/api/settings` | `skills` / `projects` as `{ id, label, path, color }`; `422` may include `error.fields` |
 | `GET` | `/api/orbit` | Map payload for the Orbit iframe; failures must not silently fall back to a local fixture |
 
@@ -135,6 +136,7 @@ Skill discovery (offline scanner): a `skills` source path may be a flat pack (`*
 | `board` | LED board |
 | `chat` | Run chat |
 | `sessions` | Session list |
+| `workbench` | Read-only Workbench snapshot |
 | `settings` | Run settings |
 | `orbit` | Orbit map link/embed |
 | `automation` | Draft operational settings in the Run settings panel |

@@ -34,6 +34,34 @@ test("resolveShellRoute does not keep /sessions when sessions is disabled", () =
   assert.equal(pathForRoute(route), "/");
 });
 
+test("resolveShellRoute keeps /workbench when workbench is enabled", () => {
+  const route = resolveShellRoute("/workbench", {
+    board: true,
+    chat: true,
+    sessions: true,
+    workbench: true,
+    orbit: false,
+  });
+  assert.deepEqual(route, {
+    mode: "run",
+    runPane: "workbench",
+    openSystem: false,
+  });
+  assert.equal(pathForRoute(route), "/workbench");
+});
+
+test("resolveShellRoute does not keep /workbench when workbench is disabled", () => {
+  const route = resolveShellRoute("/workbench", {
+    board: true,
+    chat: true,
+    sessions: true,
+    workbench: false,
+    orbit: false,
+  });
+  assert.equal(route.runPane, "pipeline");
+  assert.equal(pathForRoute(route), "/");
+});
+
 test("resolveShellRoute keeps /orbit/ when orbit is enabled", () => {
   const route = resolveShellRoute("/orbit/", {
     board: true,

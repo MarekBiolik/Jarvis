@@ -13,6 +13,7 @@ const runWithQueue = document.getElementById("run-with-queue");
 const runPipeline = document.getElementById("run-pipeline");
 const runBoard = document.getElementById("run-board");
 const runSessions = document.getElementById("run-sessions");
+const runWorkbench = document.getElementById("run-workbench");
 const runSettingsGear = document.getElementById("run-settings-gear");
 const runSettingsPop = document.getElementById("run-settings-pop");
 const bootEl = document.getElementById("shell-boot");
@@ -36,6 +37,7 @@ function brandKicker() {
   if (state.mode === "orbit") return state.orbitTitle || "Orbit";
   if (state.runPane === "board") return "Board";
   if (state.runPane === "sessions") return "Sessions";
+  if (state.runPane === "workbench") return "Workbench";
   if (state.runPane === "pipeline") return "Chat";
   return "Run";
 }
@@ -91,6 +93,7 @@ function emitChrome() {
 function applyChrome() {
   const onOrbit = state.mode === "orbit";
   const onSessions = !onOrbit && state.runPane === "sessions";
+  const onWorkbench = !onOrbit && state.runPane === "workbench";
   const onPipeline = !onOrbit && state.runPane === "pipeline";
   const onBoard = !onOrbit && state.runPane === "board";
 
@@ -134,7 +137,7 @@ function applyChrome() {
   document.body.classList.toggle("mode-run", !onOrbit);
 
   if (runWithQueue) {
-    runWithQueue.hidden = onSessions || onOrbit;
+    runWithQueue.hidden = onSessions || onWorkbench || onOrbit;
     runWithQueue.classList.toggle("on", onPipeline || onBoard);
   }
 
@@ -146,6 +149,10 @@ function applyChrome() {
   }
   runSessions.hidden = !onSessions;
   runSessions.classList.toggle("on", onSessions);
+  if (runWorkbench) {
+    runWorkbench.hidden = !onWorkbench;
+    runWorkbench.classList.toggle("on", onWorkbench);
+  }
 
   if (runActions) runActions.hidden = onOrbit;
   if (orbitActions) orbitActions.hidden = !onOrbit;

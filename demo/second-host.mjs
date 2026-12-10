@@ -129,7 +129,10 @@ const server = http.createServer((req, res) => {
   }
   if (
     req.method === "GET" &&
-    (url.pathname === "/" || url.pathname === "/board" || url.pathname === "/sessions")
+    (url.pathname === "/" ||
+      url.pathname === "/board" ||
+      url.pathname === "/sessions" ||
+      url.pathname === "/workbench")
   ) {
     serveDist(res, "index.html");
     return;

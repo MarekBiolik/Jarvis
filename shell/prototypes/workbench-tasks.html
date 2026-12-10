@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>POC · Workbench tasks</title>
+  <link rel="stylesheet" href="/fonts.css">
+  <style>
+    :root {
+      --bg: #161616;
+      --line: #3c3c3c;
+      --white: #fff;
+      --g100: #dcdcdc;
+      --g300: #b0b0b0;
+      --g500: #7e7e7e;
+      --accent: #59cef8;
+      --warn: #f5c518;
+      --sans: "Roboto", Arial, sans-serif;
+      --display: "Saira", "Roboto", Arial, sans-serif;
+      --mono: "Roboto Mono", ui-monospace, Consolas, monospace;
+      --cols: 18px minmax(220px, 1.7fr) 92px 52px 108px minmax(150px, 1.2fr) minmax(168px, 1.25fr) minmax(132px, 1fr) minmax(108px, 0.9fr);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--white);
+      font: 400 14px/1.4 var(--sans);
+    }
+    .frame { max-width: 1240px; margin: 0 auto; padding: 28px 24px 64px; }
+    .note {
+      margin: 0 0 10px;
+      color: var(--g500);
+      font: 500 0.68rem/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .note strong { color: var(--accent); }
+    h1 {
+      margin: 0;
+      font: 500 1.35rem/1 var(--display);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    .when { margin: 6px 0 0; color: var(--g500); font: 400 0.75rem/1.4 var(--mono); }
+    .warn {
+      display: flex;
+      gap: 12px;
+      align-items: baseline;
+      margin: 16px 0;
+      padding: 8px 12px;
+      border-left: 3px solid var(--warn);
+      border-radius: 0 8px 8px 0;
+      background: rgba(245, 197, 24, 0.08);
+      color: var(--warn);
+    }
+    .warn strong {
+      font: 500 0.68rem/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .sheet {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: auto;
+      background: #121212;
+    }
+    .head, summary.row {
+      display: grid;
+      grid-template-columns: var(--cols);
+      column-gap: 12px;
+      align-items: center;
+      min-width: 1080px;
+      min-height: 44px;
+      padding: 0 14px;
+    }
+    .head {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      height: 36px;
+      min-height: 36px;
+      background: #1a1a1a;
+      color: var(--g500);
+      font: 500 0.66rem/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--line);
+    }
+    summary.row {
+      list-style: none;
+      cursor: pointer;
+      border-bottom: 1px solid #2a2a2a;
+    }
+    summary.row::-webkit-details-marker { display: none; }
+    summary.row:hover { background: rgba(255, 255, 255, 0.035); }
+    details[open] > summary.row { background: rgba(89, 206, 248, 0.04); }
+    summary.row:focus-visible { outline: 2px solid var(--white); outline-offset: -2px; }
+    .cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chev {
+      width: 0;
+      height: 0;
+      border-top: 4px solid transparent;
+      border-bottom: 4px solid transparent;
+      border-left: 5px solid var(--g300);
+      justify-self: center;
+    }
+    details[open] > summary .chev { transform: rotate(90deg); }
+    .name { display: flex; gap: 10px; align-items: baseline; }
+    .depth-1 .name { padding-left: 16px; }
+    .depth-2 .name { padding-left: 32px; }
+    .key { font: 500 0.78rem/1 var(--mono); letter-spacing: 0.02em; }
+    .title { color: var(--g300); }
+    .project-name { font: 500 0.95rem/1 var(--display); letter-spacing: 0.04em; }
+    .quiet { color: var(--g500); }
+    .unk { color: var(--g300); font-style: italic; }
+    .more { color: var(--g500); font: 500 0.72rem/1 var(--mono); }
+    .ab { color: var(--g100); font: 400 0.75rem/1 var(--mono); }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      max-width: 100%;
+      height: 22px;
+      padding: 0 8px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      font: 500 0.68rem/1 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: lowercase;
+    }
+    .pill.open, .pill.working { color: var(--accent); border-color: rgba(89, 206, 248, 0.45); }
+    .pill.review { color: #d7c4ff; border-color: rgba(215, 196, 255, 0.45); }
+    .pill.blocked { color: var(--warn); border-color: rgba(245, 197, 24, 0.5); }
+    .pill.done, .pill.idle { color: var(--g300); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .detail {
+      min-width: 1080px;
+      padding: 4px 16px 14px 58px;
+      border-bottom: 1px solid #2a2a2a;
+      background: #101010;
+    }
+    .kicker {
+      margin: 12px 0 6px;
+      color: var(--g500);
+      font: 500 0.66rem/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .facts {
+      display: grid;
+      grid-template-columns: 9rem minmax(0, 1fr);
+      gap: 3px 16px;
+      margin: 0 0 8px;
+    }
+    .facts dt { color: var(--g500); font: 500 0.66rem/1.4 var(--mono); letter-spacing: 0.05em; text-transform: uppercase; }
+    .facts dd { margin: 0; overflow-wrap: anywhere; }
+    .caveat { margin: 8px 0 0; color: var(--g500); font-size: 12px; }
+    .empty { margin: 0; padding: 12px 16px 12px 46px; color: var(--g500); border-bottom: 1px solid #2a2a2a; }
+  </style>
+</head>
+<body>
+  <!--
+    Question: can variant C read as a calm table if projects and tasks start collapsed?
+    Single layout. Same synthetic snapshot as shell/prototypes/workbench.html variant C.
+  -->
+  <div class="frame">
+    <p class="note">POC · <strong>workbench tasks</strong> · from variant C · projects and tasks start closed</p>
+    <div id="mount"></div>
+  </div>
+  <script type="module">
+    const SNAPSHOT = {
+      generatedAt: "2026-01-01T12:00:00+00:00",
+      warnings: [
+        { source: "git", message: "Could not read example-app at /workspace/example-app-missing" },
+      ],
+      projects: [
+        {
+          id: "demo",
+          tasks: [
+            {
+              key: "PRJ-101",
+              title: "Example task",
+              status: "open",
+              subtasks: [
+                {
+                  id: "default",
+                  title: "Implementation",
+                  phase: "implement",
+                  cancelled: false,
+                  pr: { url: "http://127.0.0.1:9/pull/101", number: 101, title: "Example change", state: "open" },
+                  blocked: false,
+                  cardKey: "task/PRJ-101/default",
+                  checkouts: [
+                    {
+                      id: "example-app@feature",
+                      repository: "example-app",
+                      path: "/workspace/example-app",
+                      role: "pr",
+                      recordedBranch: "feature/PRJ-101",
+                      registryStatus: "ok",
+                      exists: true,
+                      git: {
+                        branch: "feature/PRJ-101",
+                        head: "0123456789abcdef",
+                        upstream: "origin/feature/PRJ-101",
+                        ahead: 1,
+                        behind: 0,
+                        dirty: { staged: 0, unstaged: 1, untracked: 0, conflicted: 0 },
+                      },
+                    },
+                    {
+                      id: "example-app@probe",
+                      repository: "example-app",
+                      path: "/workspace/example-app-missing",
+                      role: "base",
+                      recordedBranch: null,
+                      registryStatus: "error",
+                      exists: false,
+                      git: null,
+                    },
+                  ],
+                  labs: [
+                    {
+                      id: "compose:example-lab",
+                      project: "example-lab",
+                      kind: "compose",
+                      roots: ["/workspace/example-app"],
+                      owner: null,
+                      ownerStatus: "not-applicable",
+                      attribution: "working-dir",
+                      state: "running",
+                      services: [
+                        {
+                          id: "container-id",
+                          name: "dev",
+                          state: "running",
+                          health: "healthy",
+                          startedAt: "2026-01-01T12:00:00Z",
+                          finishedAt: null,
+                          ports: [{ container: "8080/tcp", hostIp: "127.0.0.1", hostPort: "18080" }],
+                        },
+                        {
+                          id: "container-unknown",
+                          name: "api",
+                          state: "running",
+                          health: null,
+                          startedAt: null,
+                          finishedAt: null,
+                          ports: [],
+                        },
+                      ],
+                      links: [{ label: "UI", url: "http://127.0.0.1:18080/" }],
+                    },
+                  ],
+                  sessions: [
+                    {
+                      runtimeId: "runtime-id",
+                      sessionId: "session-id",
+                      status: "waiting",
+                      reason: "Review requested",
+                      current: true,
+                      retired: false,
+                    },
+                    {
+                      runtimeId: "runtime-old",
+                      sessionId: "session-old",
+                      status: null,
+                      reason: null,
+                      current: false,
+                      retired: true,
+                    },
+                  ],
+                },
+                {
+                  id: "docs",
+                  title: "Notes",
+                  phase: null,
+                  cancelled: true,
+                  pr: null,
+                  blocked: null,
+                  cardKey: "task/PRJ-101/docs",
+                  checkouts: null,
+                  labs: [],
+                  sessions: [],
+                },
+              ],
+              unassignedCheckouts: [
+                {
+                  id: "example-lib@task",
+                  repository: "example-lib",
+                  path: "/workspace/example-lib",
+                  role: null,
+                  recordedBranch: "feature/PRJ-101-lib",
+                  registryStatus: "ok",
+                  exists: true,
+                  git: {
+                    branch: "feature/PRJ-101-lib",
+                    head: "fedcba",
+                    upstream: null,
+                    ahead: null,
+                    behind: null,
+                    dirty: null,
+                  },
+                },
+              ],
+              labs: [
+                {
+                  id: "compose:task-lab",
+                  project: "task-lab",
+                  kind: "compose",
+                  roots: ["/workspace/example-lib"],
+                  owner: null,
+                  ownerStatus: null,
+                  attribution: "task",
+                  state: null,
+                  services: [],
+                  links: [],
+                },
+              ],
+              scratchBranches: [
+                { repository: "example-app", branch: "scratch/PRJ-101", head: "abcdef", checkedOut: false },
+              ],
+            },
+            {
+              key: "PRJ-102",
+              title: "Review the export",
+              status: "review",
+              subtasks: [
+                {
+                  id: "review",
+                  title: "Export review",
+                  phase: "review",
+                  cancelled: false,
+                  pr: { url: "http://127.0.0.1:9/pull/102", number: 102, title: "Export columns", state: "merged" },
+                  blocked: true,
+                  cardKey: "task/PRJ-102/review",
+                  checkouts: [
+                    {
+                      id: "example-app@review",
+                      repository: "example-app",
+                      path: "/workspace/example-app",
+                      role: "pr",
+                      recordedBranch: "feature/PRJ-102",
+                      registryStatus: "ok",
+                      exists: true,
+                      git: {
+                        branch: "feature/PRJ-102",
+                        head: "102aaa",
+                        upstream: "origin/feature/PRJ-102",
+                        ahead: 0,
+                        behind: 3,
+                        dirty: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+                      },
+                    },
+                  ],
+                  labs: [],
+                  sessions: [
+                    {
+                      runtimeId: "runtime-102",
+                      sessionId: "session-102",
+                      status: "idle",
+                      reason: "Waiting on review",
+                      current: true,
+                      retired: false,
+                    },
+                  ],
+                },
+              ],
+              unassignedCheckouts: [],
+              labs: [],
+              scratchBranches: [],
+            },
+            {
+              key: "PRJ-103",
+              title: "Split the sample",
+              status: "open",
+              subtasks: [
+                {
+                  id: "api",
+                  title: "API slice",
+                  phase: "implement",
+                  cancelled: false,
+                  pr: null,
+                  blocked: false,
+                  cardKey: "task/PRJ-103/api",
+                  checkouts: [
+                    {
+                      id: "example-api@feature",
+                      repository: "example-api",
+                      path: "/workspace/example-api",
+                      role: "pr",
+                      recordedBranch: "feature/PRJ-103",
+                      registryStatus: "ok",
+                      exists: true,
+                      git: {
+                        branch: "feature/PRJ-103",
+                        head: "103bbb",
+                        upstream: "origin/feature/PRJ-103",
+                        ahead: 2,
+                        behind: 1,
+                        dirty: { staged: 1, unstaged: 2, untracked: 0, conflicted: 0 },
+                      },
+                    },
+                  ],
+                  labs: [
+                    {
+                      id: "compose:example-api",
+                      project: "example-api",
+                      kind: "compose",
+                      roots: ["/workspace/example-api"],
+                      owner: "demo",
+                      ownerStatus: "matched",
+                      attribution: "checkout",
+                      state: "running",
+                      services: [
+                        {
+                          id: "api-container",
+                          name: "api",
+                          state: "running",
+                          health: "healthy",
+                          startedAt: "2026-01-01T11:00:00Z",
+                          finishedAt: null,
+                          ports: [{ container: "8080/tcp", hostIp: "127.0.0.1", hostPort: "18080" }],
+                        },
+                      ],
+                      links: [{ label: "API", url: "http://127.0.0.1:18080/" }],
+                    },
+                  ],
+                  sessions: [
+                    {
+                      runtimeId: "runtime-103",
+                      sessionId: "session-103",
+                      status: "working",
+                      reason: null,
+                      current: true,
+                      retired: false,
+                    },
+                  ],
+                },
+                {
+                  id: "ui",
+                  title: "UI slice",
+                  phase: "implement",
+                  cancelled: false,
+                  pr: "http://127.0.0.1:9/pull/103",
+                  blocked: false,
+                  cardKey: "task/PRJ-103/ui",
+                  checkouts: [
+                    {
+                      id: "example-web@feature",
+                      repository: "example-web",
+                      path: "/workspace/example-web",
+                      role: "pr",
+                      recordedBranch: "feature/PRJ-103-ui",
+                      registryStatus: "ok",
+                      exists: true,
+                      git: {
+                        branch: "feature/PRJ-103-ui",
+                        head: "103ccc",
+                        upstream: "origin/feature/PRJ-103-ui",
+                        ahead: 0,
+                        behind: 0,
+                        dirty: { staged: 0, unstaged: 0, untracked: 1, conflicted: 0 },
+                      },
+                    },
+                  ],
+                  labs: [],
+                  sessions: [],
+                },
+              ],
+              unassignedCheckouts: [],
+              labs: [],
+              scratchBranches: [
+                { repository: "example-web", branch: "scratch/PRJ-103", head: "103ddd", checkedOut: true },
+              ],
+            },
+            {
+              key: "PRJ-104",
+              title: "Wait on a dependency",
+              status: "blocked",
+              subtasks: [
+                {
+                  id: "wait",
+                  title: "Hold for fixture",
+                  phase: "plan",
+                  cancelled: false,
+                  pr: null,
+                  blocked: true,
+                  cardKey: "task/PRJ-104/wait",
+                  checkouts: [
+                    {
+                      id: "example-lib@unknown",
+                      repository: "example-lib",
+                      path: "/workspace/example-lib",
+                      role: "base",
+                      recordedBranch: "feature/PRJ-104",
+                      registryStatus: "unknown",
+                      exists: null,
+                      git: null,
+                    },
+                  ],
+                  labs: [
+                    {
+                      id: "compose:hold-lab",
+                      project: "hold-lab",
+                      kind: "compose",
+                      roots: ["/workspace/example-lib"],
+                      owner: null,
+                      ownerStatus: "missing",
+                      attribution: "working-dir",
+                      state: "exited",
+                      services: [
+                        {
+                          id: "hold-container",
+                          name: "worker",
+                          state: "exited",
+                          health: "unhealthy",
+                          startedAt: "2026-01-01T09:00:00Z",
+                          finishedAt: "2026-01-01T09:30:00Z",
+                          ports: [],
+                        },
+                      ],
+                      links: [],
+                    },
+                  ],
+                  sessions: [],
+                },
+              ],
+              unassignedCheckouts: [],
+              labs: [],
+              scratchBranches: [],
+            },
+            {
+              key: "PRJ-105",
+              title: "Archive the notes",
+              status: "done",
+              subtasks: [
+                {
+                  id: "archive",
+                  title: "Archive",
+                  phase: "done",
+                  cancelled: false,
+                  pr: { number: 105, title: "Archive notes", state: "closed", url: null },
+                  blocked: false,
+                  cardKey: "task/PRJ-105/archive",
+                  checkouts: [],
+                  labs: [],
+                  sessions: [
+                    {
+                      runtimeId: "runtime-105",
+                      sessionId: "session-105",
+                      status: "done",
+                      reason: "Archived",
+                      current: false,
+                      retired: true,
+                    },
+                  ],
+                },
+              ],
+              unassignedCheckouts: [],
+              labs: [],
+              scratchBranches: [],
+            },
+            {
+              key: "PRJ-106",
+              title: "Touch two repositories",
+              status: "open",
+              subtasks: [
+                {
+                  id: "default",
+                  title: "Both trees",
+                  phase: "implement",
+                  cancelled: false,
+                  pr: { url: "http://127.0.0.1:9/pull/106", number: 106, title: null, state: "draft" },
+                  blocked: false,
+                  cardKey: "task/PRJ-106/default",
+                  checkouts: [
+                    {
+                      id: "example-web@106",
+                      repository: "example-web",
+                      path: "/workspace/example-web",
+                      role: "pr",
+                      recordedBranch: "feature/PRJ-106",
+                      registryStatus: "ok",
+                      exists: true,
+                      git: {
+                        branch: "feature/PRJ-106",
+                        head: "106eee",
+                        upstream: "origin/feature/PRJ-106",
+                        ahead: 4,
+                        behind: 0,
+                        dirty: { staged: 0, unstaged: 0, untracked: 0, conflicted: 1 },
+                      },
+                    },
+                    {
+                      id: "example-api@106",
+                      repository: "example-api",
+                      path: "/workspace/example-api",
+                      role: "base",
+                      recordedBranch: "main",
+                      registryStatus: "ok",
+                      exists: true,
+                      git: {
+                        branch: "main",
+                        head: "106fff",
+                        upstream: "origin/main",
+                        ahead: 0,
+                        behind: 0,
+                        dirty: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+                      },
+                    },
+                  ],
+                  labs: [
+                    {
+                      id: "compose:example-web",
+                      project: "example-web",
+                      kind: "compose",
+                      roots: ["/workspace/example-web"],
+                      owner: null,
+                      ownerStatus: null,
+                      attribution: null,
+                      state: "running",
+                      services: [
+                        {
+                          id: "web-container",
+                          name: "web",
+                          state: "running",
+                          health: null,
+                          startedAt: "2026-01-01T12:10:00Z",
+                          finishedAt: null,
+                          ports: [{ container: "3000/tcp", hostIp: "127.0.0.1", hostPort: "13000" }],
+                        },
+                      ],
+                      links: [{ label: "Preview", url: "http://127.0.0.1:13000/" }],
+                    },
+                  ],
+                  sessions: [
+                    {
+                      runtimeId: "runtime-106",
+                      sessionId: "session-106",
+                      status: null,
+                      reason: "Status was not recorded",
+                      current: null,
+                      retired: false,
+                    },
+                  ],
+                },
+              ],
+              unassignedCheckouts: [
+                {
+                  id: "example-docs@106",
+                  repository: "example-docs",
+                  path: "/workspace/example-docs",
+                  role: "notes",
+                  recordedBranch: "feature/PRJ-106-docs",
+                  registryStatus: "ok",
+                  exists: false,
+                  git: null,
+                },
+              ],
+              labs: [],
+              scratchBranches: [
+                { repository: "example-docs", branch: "scratch/PRJ-106", head: null, checkedOut: null },
+              ],
+            },
+          ],
+        },
+        {
+          id: "sample",
+          tasks: [
+            {
+              key: "PRJ-201",
+              title: "Sample intake",
+              status: "open",
+              subtasks: [
+                {
+                  id: "intake",
+                  title: "Intake",
+                  phase: "intake",
+                  cancelled: false,
+                  pr: null,
+                  blocked: false,
+                  cardKey: "task/PRJ-201/intake",
+                  checkouts: [
+                    {
+                      id: "example-notes@201",
+                      repository: "example-notes",
+                      path: "/workspace/example-notes",
+                      role: "pr",
+                      recordedBranch: "feature/PRJ-201",
+                      registryStatus: "ok",
+                      exists: true,
+                      git: {
+                        branch: "feature/PRJ-201",
+                        head: "201aaa",
+                        upstream: "origin/feature/PRJ-201",
+                        ahead: 1,
+                        behind: 0,
+                        dirty: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+                      },
+                    },
+                  ],
+                  labs: [],
+                  sessions: [],
+                },
+              ],
+              unassignedCheckouts: [],
+              labs: [],
+              scratchBranches: [],
+            },
+            {
+              key: "PRJ-202",
+              title: "Sample follow-up",
+              status: "open",
+              subtasks: [
+                {
+                  id: "follow",
+                  title: "Follow-up",
+                  phase: "analysis",
+                  cancelled: false,
+                  pr: null,
+                  blocked: null,
+                  cardKey: "task/PRJ-202/follow",
+                  checkouts: null,
+                  labs: null,
+                  sessions: null,
+                },
+              ],
+              unassignedCheckouts: null,
+              labs: [],
+              scratchBranches: [],
+            },
+          ],
+        },
+        { id: null, tasks: [] },
+      ],
+      orphans: {
+        worktrees: [
+          { id: "orphan-wt", repository: "example-app", path: "/workspace/orphan-app", branch: null, head: null },
+        ],
+        labs: [],
+      },
+      unattributedLabs: [
+        {
+          id: "compose:stray-lab",
+          project: "stray-lab",
+          kind: "compose",
+          roots: [],
+          owner: null,
+          ownerStatus: null,
+          attribution: null,
+          state: "exited",
+          services: [
+            {
+              id: "stray-container",
+              name: "web",
+              state: "exited",
+              health: null,
+              startedAt: "2026-01-01T08:00:00Z",
+              finishedAt: "2026-01-01T09:00:00Z",
+              ports: [{ container: "80/tcp", hostIp: null, hostPort: null }],
+            },
+          ],
+          links: [],
+        },
+      ],
+    };
+
+    const mount = document.getElementById("mount");
+
+    function esc(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+    function dash() {
+      return `<span class="quiet">—</span>`;
+    }
+    function unk() {
+      return `<span class="unk">unknown</span>`;
+    }
+    function known(value) {
+      if (value == null || value === "") return unk();
+      return esc(value);
+    }
+    function probeFailed(checkout) {
+      const status = checkout?.registryStatus;
+      return status == null || ["error", "failed", "unknown"].includes(String(status));
+    }
+    function gitOf(checkout) {
+      if (probeFailed(checkout) || checkout?.git == null) return null;
+      return checkout.git;
+    }
+    function merge(parts) {
+      let unknown = false;
+      const list = [];
+      for (const part of parts) {
+        if (part == null) unknown = true;
+        else list.push(...part);
+      }
+      return { unknown, list };
+    }
+    function pill(status) {
+      if (status == null || status === "") return unk();
+      const key = String(status).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      return `<span class="pill ${esc(key)}">${esc(status)}</span>`;
+    }
+    function link(url, text) {
+      if (typeof url !== "string" || !/^https?:\/\//.test(url)) return known(text ?? url);
+      return `<a href="${esc(url)}" rel="noopener noreferrer">${esc(text || url)}</a>`;
+    }
+    function prBits(pr) {
+      if (pr == null) return null;
+      if (typeof pr === "string") {
+        return /^https?:\/\//.test(pr)
+          ? { html: link(pr, pr.replace(/^https?:\/\/[^/]+/, "") || pr) }
+          : { html: esc(pr) };
+      }
+      const label = pr.number != null ? `#${pr.number}` : (pr.title || pr.label || "pr");
+      const html = typeof pr.url === "string" ? link(pr.url, label) : esc(label);
+      return { html };
+    }
+    function prCell(items) {
+      if (items == null) return unk();
+      const knownPr = items.map(prBits).filter(Boolean);
+      const missing = items.length - knownPr.length;
+      if (!knownPr.length) return items.length ? unk() : dash();
+      const more = knownPr.length > 1 ? ` <span class="more">+${knownPr.length - 1}</span>` : "";
+      const missingNote = missing ? ` ${unk()}` : "";
+      return `${knownPr[0].html}${more}${missingNote}`;
+    }
+    function blockerCell(subs) {
+      if (subs == null) return unk();
+      if (!subs.length) return dash();
+      const blocked = subs.filter((sub) => sub.blocked === true).length;
+      if (blocked) return `<span class="pill blocked">${blocked > 1 ? `${blocked} blocked` : "blocked"}</span>`;
+      if (subs.some((sub) => sub.blocked == null)) return unk();
+      return `<span class="quiet">clear</span>`;
+    }
+    function branchCell(merged) {
+      const usable = merged.list.map((checkout) => ({ checkout, git: gitOf(checkout) })).filter((item) => item.git?.branch);
+      const failed = merged.unknown || merged.list.some(probeFailed);
+      if (!usable.length) return failed || merged.list.length ? unk() : dash();
+      const git = usable[0].git;
+      const more = merged.list.length > 1 ? ` <span class="more">· ${merged.list.length}</span>` : "";
+      const ahead = git.ahead == null ? unk() : `+${esc(git.ahead)}`;
+      const behind = git.behind == null ? unk() : `−${esc(git.behind)}`;
+      const dirty = git.dirty && ["staged", "unstaged", "untracked", "conflicted"].some((key) => git.dirty[key]);
+      const dirtyNote = dirty ? ` <span class="more">dirty</span>` : "";
+      const fail = failed ? ` ${unk()}` : "";
+      return `${esc(git.branch)} <span class="ab">${ahead} ${behind}</span>${dirtyNote}${more}${fail}`;
+    }
+    function labCell(merged) {
+      if (!merged.list.length) return merged.unknown ? unk() : dash();
+      const lab = merged.list[0];
+      const name = esc(lab.project || lab.id || "group");
+      const state = lab.state == null ? unk() : `<span class="quiet">${esc(lab.state)}</span>`;
+      const more = merged.list.length > 1 ? ` <span class="more">+${merged.list.length - 1}</span>` : "";
+      const fail = merged.unknown ? ` ${unk()}` : "";
+      return `${name} ${state}${more}${fail}`;
+    }
+    function sessionCell(merged) {
+      if (!merged.list.length) return merged.unknown ? unk() : dash();
+      const knownStatus = merged.list.filter((session) => session.status != null);
+      const more = merged.list.length > 1 ? ` <span class="more">+${merged.list.length - 1}</span>` : "";
+      const fail = merged.unknown || knownStatus.length !== merged.list.length ? ` ${unk()}` : "";
+      if (!knownStatus.length) return unk();
+      return `${esc(knownStatus[0].status)}${more}${fail}`;
+    }
+    function countCell(list) {
+      if (list == null) return unk();
+      return esc(String(list.length));
+    }
+    function row(depth, cells) {
+      const [name, ...rest] = cells;
+      return `<summary class="row depth-${depth}">
+        <span class="chev" aria-hidden="true"></span>
+        <span class="cell name">${name}</span>
+        ${rest.map((cell) => `<span class="cell">${cell}</span>`).join("")}
+      </summary>`;
+    }
+    function facts(pairs) {
+      return `<dl class="facts">${pairs.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${value}</dd>`).join("")}</dl>`;
+    }
+    function checkoutDetail(checkout) {
+      const git = gitOf(checkout);
+      return `<p class="kicker">${known(checkout.repository)} · ${known(checkout.role)}</p>${facts([
+        ["Path", known(checkout.path)],
+        ["Recorded branch", known(checkout.recordedBranch)],
+        ["Live branch", git ? known(git.branch) : unk()],
+        ["Registry", known(checkout.registryStatus)],
+        ["Exists", probeFailed(checkout) || checkout.exists == null ? unk() : esc(checkout.exists ? "Present" : "Absent")],
+        ["Head", git ? known(git.head) : unk()],
+        ["Upstream", git ? known(git.upstream) : unk()],
+        ["Ahead / behind", git ? `${git.ahead == null ? unk() : esc(git.ahead)} ahead · ${git.behind == null ? unk() : esc(git.behind)} behind` : unk()],
+        ["Git status", git?.dirty ? ["staged", "unstaged", "untracked", "conflicted"].map((key) => `${key} ${git.dirty[key] == null ? "unknown" : git.dirty[key]}`).join(" · ") : unk()],
+      ])}`;
+    }
+    function listDetail(list, empty, render) {
+      if (list == null) return `<p class="kicker">${unk()}</p>`;
+      if (!list.length) return empty ? `<p class="quiet">${esc(empty)}</p>` : "";
+      return list.map(render).join("");
+    }
+    function labDetail(lab) {
+      const services = listDetail(lab.services, "No services", (service) => {
+        const ports = listDetail(service.ports, "No ports", (port) =>
+          `<div>${known(port.container)} → ${known(port.hostIp)}:${known(port.hostPort)}</div>`);
+        return facts([
+          ["Service", known(service.name)],
+          ["State", known(service.state)],
+          ["Health", known(service.health)],
+          ["Started", known(service.startedAt)],
+          ["Finished", known(service.finishedAt)],
+          ["Ports", ports],
+        ]);
+      });
+      const links = listDetail(lab.links, "No links", (item) => `<div>${link(item.url, item.label)}</div>`);
+      const roots = lab.roots == null ? unk() : lab.roots.length ? esc(lab.roots.join(", ")) : dash();
+      return `<p class="kicker">${known(lab.project)} · ${known(lab.kind)}</p>${facts([
+        ["State", known(lab.state)],
+        ["Owner", lab.ownerStatus === "not-applicable" ? "Not applicable" : (lab.owner == null && lab.ownerStatus == null ? unk() : `${known(lab.owner)} · ${known(lab.ownerStatus)}`)],
+        ["Attribution", known(lab.attribution)],
+        ["Roots", roots],
+        ["Links", links || dash()],
+      ])}${services}`;
+    }
+    function sessionDetail(session) {
+      return `<p class="caveat">Recorded status. Not proof the runtime is live.</p>${facts([
+        ["Recorded status", known(session.status)],
+        ["Reason", known(session.reason)],
+        ["Session", known(session.sessionId)],
+        ["Runtime", known(session.runtimeId)],
+        ["Current", session.current == null ? unk() : esc(session.current ? "Yes" : "No")],
+        ["Retired", session.retired == null ? unk() : esc(session.retired ? "Yes" : "No")],
+      ])}`;
+    }
+    function subtaskBlock(sub) {
+      const checkouts = sub.checkouts;
+      const labs = sub.labs;
+      const sessions = sub.sessions;
+      const gitMerged = merge([checkouts]);
+      const labMerged = merge([labs]);
+      const sessionMerged = merge([sessions]);
+      const cancelled = sub.cancelled == null ? unk() : sub.cancelled ? `<span class="quiet">cancelled</span>` : "";
+      const name = `${esc(sub.title || sub.id || "Subtask")} ${cancelled}`;
+      const body = `
+        <div class="detail">
+          ${facts([
+            ["Phase", known(sub.phase)],
+            ["Blocker", sub.blocked == null ? unk() : esc(sub.blocked ? "Blocked" : "Not blocked")],
+            ["PR", sub.pr == null ? unk() : (prBits(sub.pr)?.html || unk())],
+          ])}
+          <p class="kicker">Checkouts</p>
+          ${listDetail(checkouts, "None", checkoutDetail)}
+          <p class="kicker">Container groups</p>
+          ${listDetail(labs, "None", labDetail)}
+          <p class="kicker">Sessions</p>
+          ${listDetail(sessions, "None", sessionDetail)}
+        </div>`;
+      return `<details>${row(2, [
+        name,
+        known(sub.phase),
+        dash(),
+        sub.blocked == null ? unk() : (sub.blocked ? `<span class="pill blocked">blocked</span>` : `<span class="quiet">clear</span>`),
+        prCell(sub.pr == null ? [null] : [sub.pr]),
+        branchCell(gitMerged),
+        labCell(labMerged),
+        sessionCell(sessionMerged),
+      ])}${body}</details>`;
+    }
+    function plainBlock(depth, label, body) {
+      return `<details>${row(depth, [esc(label), dash(), dash(), dash(), dash(), dash(), dash(), dash()])}<div class="detail">${body}</div></details>`;
+    }
+    function taskCheckouts(task) {
+      const subs = task.subtasks;
+      return merge([...(subs == null ? [null] : subs.map((sub) => sub.checkouts)), task.unassignedCheckouts]);
+    }
+    function taskLabs(task) {
+      const subs = task.subtasks;
+      return merge([...(subs == null ? [null] : subs.map((sub) => sub.labs)), task.labs]);
+    }
+    function taskSessions(task) {
+      const subs = task.subtasks;
+      return merge(subs == null ? [null] : subs.map((sub) => sub.sessions));
+    }
+    function taskBlock(task) {
+      const subs = task.subtasks;
+      const prs = subs == null ? null : subs.map((sub) => sub.pr);
+      const children = subs == null
+        ? `<p class="empty">${unk()}</p>`
+        : subs.length
+          ? subs.map(subtaskBlock).join("")
+          : `<p class="empty">No subtasks</p>`;
+      const extras = [
+        task.unassignedCheckouts == null || task.unassignedCheckouts.length
+          ? plainBlock(2, "Unassigned checkouts", listDetail(task.unassignedCheckouts, "None", checkoutDetail))
+          : "",
+        task.labs == null || task.labs.length
+          ? plainBlock(2, "Task containers", listDetail(task.labs, "None", labDetail))
+          : "",
+        task.scratchBranches == null || task.scratchBranches.length
+          ? plainBlock(2, "Scratch branches", listDetail(task.scratchBranches, "None", (branch) => facts([
+              ["Repository", known(branch.repository)],
+              ["Branch", known(branch.branch)],
+              ["Head", known(branch.head)],
+              ["Checked out", branch.checkedOut == null ? unk() : esc(branch.checkedOut ? "Yes" : "No")],
+            ])))
+          : "",
+      ].join("");
+      const name = `<span class="key">${esc(task.key)}</span><span class="title">${known(task.title)}</span>`;
+      return `<details>${row(1, [
+        name,
+        pill(task.status),
+        countCell(subs),
+        blockerCell(subs),
+        prCell(prs),
+        branchCell(taskCheckouts(task)),
+        labCell(taskLabs(task)),
+        sessionCell(taskSessions(task)),
+      ])}<div>${children}${extras}</div></details>`;
+    }
+    function projectRollup(project) {
+      const tasks = project.tasks;
+      if (tasks == null) {
+        return { count: unk(), blocker: unk(), pr: unk(), branch: unk(), labs: unk(), sessions: unk() };
+      }
+      const subs = tasks.flatMap((task) => task.subtasks ?? []);
+      const missingSubs = tasks.some((task) => task.subtasks == null);
+      const prs = missingSubs ? null : subs.map((sub) => sub.pr);
+      const checkouts = merge(tasks.flatMap((task) => {
+        const parts = task.subtasks == null ? [null] : task.subtasks.map((sub) => sub.checkouts);
+        parts.push(task.unassignedCheckouts);
+        return parts;
+      }));
+      const labs = merge(tasks.flatMap((task) => {
+        const parts = task.subtasks == null ? [null] : task.subtasks.map((sub) => sub.labs);
+        parts.push(task.labs);
+        return parts;
+      }));
+      const sessions = merge(tasks.flatMap((task) => (task.subtasks == null ? [null] : task.subtasks.map((sub) => sub.sessions))));
+      const blocked = tasks.reduce((sum, task) => sum + (task.subtasks?.filter((sub) => sub.blocked === true).length ?? 0), 0);
+      const unknownBlock = tasks.some((task) => task.subtasks == null) || tasks.some((task) => task.subtasks?.some((sub) => sub.blocked == null));
+      const blocker = blocked
+        ? `<span class="pill blocked">${blocked > 1 ? `${blocked} blocked` : "blocked"}</span>`
+        : unknownBlock
+          ? unk()
+          : `<span class="quiet">clear</span>`;
+      return {
+        count: esc(String(tasks.length)),
+        blocker: tasks.length ? blocker : dash(),
+        pr: prCell(prs),
+        branch: branchCell(checkouts),
+        labs: labCell(labs),
+        sessions: sessionCell(sessions),
+      };
+    }
+    function projectBlock(project) {
+      const tasks = project.tasks;
+      const roll = projectRollup(project);
+      const name = `<span class="project-name">${project.id == null ? unk() : esc(project.id)}</span>`;
+      const body = tasks == null
+        ? `<p class="empty">${unk()}</p>`
+        : tasks.length
+          ? tasks.map(taskBlock).join("")
+          : `<p class="empty">No tasks</p>`;
+      return `<details>${row(0, [
+        name, dash(), roll.count, roll.blocker, dash(), dash(), dash(), dash(),
+      ])}<div>${body}</div></details>`;
+    }
+    function orphanBlock() {
+      const orphans = SNAPSHOT.orphans;
+      const count = orphans == null ? unk() : esc(String((orphans.worktrees?.length ?? 0) + (orphans.labs?.length ?? 0)));
+      const body = orphans == null
+        ? unk()
+        : `<p class="caveat">Observations. This view does not clean them up.</p>
+           <p class="kicker">Worktrees</p>${listDetail(orphans.worktrees, "None", checkoutDetail)}
+           <p class="kicker">Container groups</p>${listDetail(orphans.labs, "None", labDetail)}`;
+      return `<details>${row(0, [
+        `<span class="project-name">Orphan candidates</span>`, dash(), count, dash(), dash(), dash(), dash(), dash(),
+      ])}<div class="detail">${body}</div></details>`;
+    }
+    function unattributedBlock() {
+      const labs = SNAPSHOT.unattributedLabs;
+      return `<details>${row(0, [
+        `<span class="project-name">Unattributed groups</span>`,
+        dash(),
+        labs == null ? unk() : esc(String(labs.length)),
+        dash(), dash(), dash(),
+        labCell(merge([labs])),
+        dash(),
+      ])}<div class="detail">${listDetail(labs, "None", labDetail)}</div></details>`;
+    }
+    function head() {
+      return ["", "Name", "Status", "Count", "Blocker", "PR", "Branch", "Containers", "Recorded"]
+        .map((label) => `<span>${label}</span>`).join("");
+    }
+    function warnings() {
+      const warnings = SNAPSHOT.warnings;
+      if (warnings == null) return `<p class="warn">${unk()}</p>`;
+      if (!warnings.length) return "";
+      return warnings.map((warning) =>
+        `<div class="warn" role="status"><strong>${esc(warning?.source || "warning")}</strong><span>${esc(warning?.message || "unknown")}</span></div>`).join("");
+    }
+    const projects = SNAPSHOT.projects == null
+      ? `<p class="empty">${unk()}</p>`
+      : SNAPSHOT.projects.map(projectBlock).join("");
+    mount.innerHTML = `
+      <h1>Workbench</h1>
+      <p class="when">Snapshot ${esc(SNAPSHOT.generatedAt)}</p>
+      ${warnings()}
+      <div class="sheet" aria-label="Workbench tasks">
+        <div class="head">${head()}</div>
+        ${projects}
+        ${orphanBlock()}
+        ${unattributedBlock()}
+      </div>`;
+  </script>
+</body>
+</html>

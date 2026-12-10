@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/board.css">
   <link rel="stylesheet" href="/sessions.css">
+  <link rel="stylesheet" href="/workbench.css">
 </head>
 <body class="shell shell-booting">
   <div id="shell-boot" class="shell-boot" role="status" aria-live="polite">
@@ -45,6 +46,7 @@
           <button type="button" class="pill" data-run="board" aria-pressed="false">Board</button>
           <button type="button" class="pill on" data-run="pipeline" aria-pressed="true">Chat</button>
           <button type="button" class="pill" data-run="sessions" aria-pressed="false">Sessions</button>
+          <button type="button" class="pill" data-run="workbench" aria-pressed="false">Workbench</button>
         </nav>
         <div class="orbit-actions" id="orbit-actions" hidden>
           <button type="button" class="pill" id="btn-menu" aria-expanded="false">
@@ -92,6 +94,7 @@
           <aside class="ledger-detail" id="ledger-detail" aria-live="polite"></aside>
         </div>
       </div>
+      <div id="run-workbench" class="run-view" hidden aria-label="Workbench"></div>
       <aside id="run-settings-pop" class="run-settings-pop" hidden aria-label="Run settings">
         <div class="run-settings-head">
           <span>Settings</span>
@@ -125,6 +128,7 @@
   <script src="/shell.js" type="module"></script>
   <script src="/app.js" type="module"></script>
   <script src="/sessions.js" type="module"></script>
+  <script src="/workbench.js" type="module"></script>
   <script src="/run-settings.js" type="module"></script>
 </body>
 </html>

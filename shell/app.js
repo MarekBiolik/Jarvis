@@ -519,7 +519,8 @@ function applyFeatureFlags(features) {
     const enabled =
       (pane === "board" && features.board) ||
       (pane === "pipeline" && features.chat) ||
-      (pane === "sessions" && features.sessions);
+      (pane === "sessions" && features.sessions) ||
+      (pane === "workbench" && features.workbench);
     btn.hidden = !enabled;
     if (!enabled) btn.setAttribute("aria-hidden", "true");
   });
@@ -535,6 +536,9 @@ function applyFeatureFlags(features) {
   }
   if (!features.sessions) {
     document.getElementById("run-sessions")?.setAttribute("hidden", "");
+  }
+  if (!features.workbench) {
+    document.getElementById("run-workbench")?.setAttribute("hidden", "");
   }
   const frame = document.getElementById("orbit-frame");
   if (!features.orbit) {
