@@ -14,6 +14,9 @@ const DIST = path.join(ROOT, "shell", "dist");
 const ORBIT_DIST = path.join(DIST, "orbit");
 const PROTOTYPES = path.join(ROOT, "shell", "prototypes");
 const TMP = path.join(ROOT, "demo", "tmp");
+const WORKBENCH_FIXTURE = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "contracts", "examples", "workbench.ok.json"), "utf8"),
+);
 const INTENT_HEADER = "x-board-intent";
 const INTENT_VALUE = "1";
 const DEFAULT_PORT = Number(process.env.JARVIS_DEMO_PORT ?? 5212);
@@ -346,12 +349,14 @@ export function createState() {
         board: true,
         chat: true,
         sessions: true,
+        workbench: true,
         settings: true,
         orbit: true,
         // Playground: fold retained/unverified into Mine — no Preview lane.
         previewInMine: true,
       },
     },
+    workbench: WORKBENCH_FIXTURE,
     settings: {
       skills: [
         {
@@ -1149,6 +1154,11 @@ export function createDemoServer(
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/workbench") {
+        send(res, 200, state.workbench);
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/api/settings") {
         send(res, 200, state.settings);
         return;
@@ -1861,6 +1871,7 @@ export function createDemoServer(
           url.pathname === "/board" ||
           url.pathname === "/chat" ||
           url.pathname === "/sessions" ||
+          url.pathname === "/workbench" ||
           url.pathname === "/board.html" ||
           url.pathname === "/sessions.html")
       ) {

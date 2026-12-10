@@ -22,7 +22,11 @@
     "poc:watch-remove": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/watch-remove.html?variant=A (demo must be running)')\"",
     "poc:agent-switch": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/agent-switch.html?variant=A (demo must be running)')\"",
     "poc:chat-composer": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/chat-composer.html?variant=E (demo must be running)')\"",
-    "poc:chat-wide-icon": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/chat-wide-icon.html?variant=A (demo must be running)')\""
+    "poc:chat-wide-icon": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/chat-wide-icon.html?variant=A (demo must be running)')\"",
+    "poc:workbench": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/workbench.html?variant=A (demo must be running)')\"",
+    "poc:workbench-tasks": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/workbench-tasks.html (demo must be running)')\"",
+    "poc:workbench-separate": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/workbench-separate.html?variant=A (demo must be running)')\"",
+    "poc:workbench-c": "node -e \"console.log('Open http://127.0.0.1:5212/prototype/workbench-c-subs.html (demo must be running)')\""
   },
   "devDependencies": {
     "@fontsource/orbitron": "^5.3.1",

@@ -1,0 +1,208 @@
+{
+  "generatedAt": "2026-01-01T12:00:00+00:00",
+  "warnings": [
+    {
+      "source": "git",
+      "message": "Could not read example-app at /workspace/example-app-missing"
+    }
+  ],
+  "projects": [
+    {
+      "id": "demo",
+      "tasks": [
+        {
+          "key": "PRJ-101",
+          "title": "Example task",
+          "status": "open",
+          "subtasks": [
+            {
+              "id": "default",
+              "title": "Implementation",
+              "phase": "implement",
+              "cancelled": false,
+              "pr": {
+                "url": "http://127.0.0.1:9/pull/101",
+                "number": 101,
+                "title": "Example change",
+                "state": "open"
+              },
+              "blocked": false,
+              "cardKey": "task/PRJ-101/default",
+              "checkouts": [
+                {
+                  "id": "example-app@feature",
+                  "repository": "example-app",
+                  "path": "/workspace/example-app",
+                  "role": "pr",
+                  "recordedBranch": "feature/PRJ-101",
+                  "registryStatus": "ok",
+                  "exists": true,
+                  "git": {
+                    "branch": "feature/PRJ-101",
+                    "head": "0123456789abcdef",
+                    "upstream": "origin/feature/PRJ-101",
+                    "ahead": 1,
+                    "behind": 0,
+                    "dirty": {
+                      "staged": 0,
+                      "unstaged": 1,
+                      "untracked": 0,
+                      "conflicted": 0
+                    }
+                  }
+                },
+                {
+                  "id": "example-app@probe",
+                  "repository": "example-app",
+                  "path": "/workspace/example-app-missing",
+                  "role": "base",
+                  "recordedBranch": null,
+                  "registryStatus": "error",
+                  "exists": false,
+                  "git": null
+                }
+              ],
+              "labs": [
+                {
+                  "id": "compose:example-lab",
+                  "project": "example-lab",
+                  "kind": "compose",
+                  "roots": ["/workspace/example-app"],
+                  "owner": null,
+                  "ownerStatus": "not-applicable",
+                  "attribution": "working-dir",
+                  "state": "running",
+                  "services": [
+                    {
+                      "id": "container-id",
+                      "name": "dev",
+                      "state": "running",
+                      "health": "healthy",
+                      "startedAt": "2026-01-01T12:00:00Z",
+                      "finishedAt": null,
+                      "ports": [
+                        {
+                          "container": "8080/tcp",
+                          "hostIp": "127.0.0.1",
+                          "hostPort": "18080"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "container-unknown",
+                      "name": "api",
+                      "state": "running",
+                      "health": null,
+                      "startedAt": null,
+                      "finishedAt": null,
+                      "ports": []
+                    }
+                  ],
+                  "links": [
+                    {
+                      "label": "UI",
+                      "url": "http://127.0.0.1:18080/"
+                    }
+                  ]
+                }
+              ],
+              "sessions": [
+                {
+                  "runtimeId": "runtime-id",
+                  "sessionId": "session-id",
+                  "status": "waiting",
+                  "reason": "Review requested",
+                  "current": true,
+                  "retired": false
+                }
+              ]
+            }
+          ],
+          "unassignedCheckouts": [
+            {
+              "id": "example-lib@task",
+              "repository": "example-lib",
+              "path": "/workspace/example-lib",
+              "role": null,
+              "recordedBranch": "feature/PRJ-101-lib",
+              "registryStatus": "ok",
+              "exists": true,
+              "git": {
+                "branch": "feature/PRJ-101-lib",
+                "head": "fedcba",
+                "upstream": null,
+                "ahead": null,
+                "behind": null,
+                "dirty": null
+              }
+            }
+          ],
+          "labs": [
+            {
+              "id": "compose:task-lab",
+              "project": "task-lab",
+              "kind": "compose",
+              "roots": ["/workspace/example-lib"],
+              "owner": null,
+              "ownerStatus": null,
+              "attribution": "task",
+              "state": null,
+              "services": [],
+              "links": []
+            }
+          ],
+          "scratchBranches": [
+            {
+              "repository": "example-app",
+              "branch": "scratch/PRJ-101",
+              "head": "abcdef",
+              "checkedOut": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "orphans": {
+    "worktrees": [
+      {
+        "id": "orphan-app",
+        "repository": "example-app",
+        "path": "/workspace/orphan-app",
+        "branch": null,
+        "head": null
+      }
+    ],
+    "labs": []
+  },
+  "unattributedLabs": [
+    {
+      "id": "compose:stray-lab",
+      "project": "stray-lab",
+      "kind": "compose",
+      "roots": ["/workspace/orphan-app"],
+      "owner": null,
+      "ownerStatus": "not-applicable",
+      "attribution": null,
+      "state": "exited",
+      "services": [
+        {
+          "id": "stray-container",
+          "name": "web",
+          "state": "exited",
+          "health": null,
+          "startedAt": "2026-01-01T08:00:00Z",
+          "finishedAt": "2026-01-01T09:00:00Z",
+          "ports": [
+            {
+              "container": "80/tcp",
+              "hostIp": null,
+              "hostPort": null
+            }
+          ]
+        }
+      ],
+      "links": []
+    }
+  ]
+}

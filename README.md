@@ -1,6 +1,6 @@
 ﻿# Jarvis shell
 
-Standalone UI product: Board, Chat, Sessions, Settings, and Orbit. Hosts plug in through a versioned HTTP/WS contract and serve the same `shell/dist` build — no front-end edits and no copying UI into the host repo.
+Standalone UI product: Board, Chat, Sessions, Workbench, Settings, and Orbit. Hosts plug in through a versioned HTTP/WS contract and serve the same `shell/dist` build — no front-end edits and no copying UI into the host repo.
 
 ## Quick start
 

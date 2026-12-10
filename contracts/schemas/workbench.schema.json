@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/jarvis/workbench.schema.json",
+  "title": "Jarvis workbench snapshot",
+  "description": "GET /api/workbench read-only snapshot. Null scalars and failed probes are Unknown in the UI; null collections are Unknown, distinct from [].",
+  "type": "object",
+  "required": ["generatedAt", "projects"],
+  "properties": {
+    "generatedAt": { "type": "string" },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "message"],
+        "properties": {
+          "source": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/project" }
+    },
+    "orphans": {
+      "type": "object",
+      "properties": {
+        "worktrees": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/orphanWorktree" }
+        },
+        "labs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/lab" }
+        }
+      }
+    },
+    "unattributedLabs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/lab" }
+    }
+  },
+  "$defs": {
+    "project": {
+      "type": "object",
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "tasks": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/task" }
+        }
+      }
+    },
+    "task": {
+      "type": "object",
+      "required": ["key"],
+      "properties": {
+        "key": { "type": "string" },
+        "title": { "type": ["string", "null"] },
+        "status": { "type": ["string", "null"] },
+        "subtasks": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/subtask" }
+        },
+        "unassignedCheckouts": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/checkout" }
+        },
+        "labs": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/lab" }
+        },
+        "scratchBranches": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/scratchBranch" }
+        }
+      }
+    },
+    "subtask": {
+      "type": "object",
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "title": { "type": ["string", "null"] },
+        "phase": { "type": ["string", "null"] },
+        "cancelled": { "type": ["boolean", "null"] },
+        "pr": {
+          "type": ["string", "object", "null"],
+          "properties": {
+            "url": { "type": ["string", "null"] },
+            "number": { "type": ["integer", "null"] },
+            "title": { "type": ["string", "null"] },
+            "label": { "type": ["string", "null"] },
+            "state": { "type": ["string", "null"] }
+          }
+        },
+        "blocked": { "type": ["boolean", "null"] },
+        "cardKey": { "type": ["string", "null"] },
+        "checkouts": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/checkout" }
+        },
+        "labs": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/lab" }
+        },
+        "sessions": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/recordedSession" }
+        }
+      }
+    },
+    "checkout": {
+      "type": "object",
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "repository": { "type": ["string", "null"] },
+        "path": { "type": ["string", "null"] },
+        "role": { "type": ["string", "null"] },
+        "recordedBranch": { "type": ["string", "null"] },
+        "registryStatus": { "type": ["string", "null"] },
+        "exists": { "type": ["boolean", "null"] },
+        "git": {
+          "type": ["object", "null"],
+          "properties": {
+            "branch": { "type": ["string", "null"] },
+            "head": { "type": ["string", "null"] },
+            "upstream": { "type": ["string", "null"] },
+            "ahead": { "type": ["integer", "null"] },
+            "behind": { "type": ["integer", "null"] },
+            "dirty": {
+              "type": ["object", "null"],
+              "properties": {
+                "staged": { "type": ["integer", "null"] },
+                "unstaged": { "type": ["integer", "null"] },
+                "untracked": { "type": ["integer", "null"] },
+                "conflicted": { "type": ["integer", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "lab": {
+      "type": "object",
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "project": { "type": ["string", "null"] },
+        "kind": { "type": ["string", "null"] },
+        "roots": {
+          "type": ["array", "null"],
+          "items": { "type": "string" }
+        },
+        "owner": { "type": ["string", "null"] },
+        "ownerStatus": { "type": ["string", "null"] },
+        "attribution": { "type": ["string", "null"] },
+        "state": { "type": ["string", "null"] },
+        "services": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/service" }
+        },
+        "links": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/labLink" }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "name": { "type": ["string", "null"] },
+        "state": { "type": ["string", "null"] },
+        "health": { "type": ["string", "null"] },
+        "startedAt": { "type": ["string", "null"] },
+        "finishedAt": { "type": ["string", "null"] },
+        "ports": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "properties": {
+              "container": { "type": ["string", "null"] },
+              "hostIp": { "type": ["string", "null"] },
+              "hostPort": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "labLink": {
+      "type": "object",
+      "properties": {
+        "label": { "type": ["string", "null"] },
+        "url": { "type": ["string", "null"] }
+      }
+    },
+    "recordedSession": {
+      "type": "object",
+      "properties": {
+        "runtimeId": { "type": ["string", "null"] },
+        "sessionId": { "type": ["string", "null"] },
+        "status": { "type": ["string", "null"] },
+        "reason": { "type": ["string", "null"] },
+        "current": { "type": ["boolean", "null"] },
+        "retired": { "type": ["boolean", "null"] }
+      }
+    },
+    "scratchBranch": {
+      "type": "object",
+      "properties": {
+        "repository": { "type": ["string", "null"] },
+        "branch": { "type": ["string", "null"] },
+        "head": { "type": ["string", "null"] },
+        "checkedOut": { "type": ["boolean", "null"] }
+      }
+    },
+    "orphanWorktree": {
+      "type": "object",
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "repository": { "type": ["string", "null"] },
+        "path": { "type": ["string", "null"] },
+        "branch": { "type": ["string", "null"] },
+        "head": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

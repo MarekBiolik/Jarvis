@@ -219,6 +219,7 @@ function validateExamples() {
   checkExample("chat-ws-ready.json", "chat-event-envelope.schema.json");
   checkExample("chat-ws-snapshot.json", "chat-event-envelope.schema.json");
   checkExample("sessions.ok.json", "sessions.schema.json");
+  checkExample("workbench.ok.json", "workbench.schema.json");
   checkExample("settings.ok.json", "settings.schema.json");
   checkExample("settings.422.json", "error.schema.json");
   checkExample("orbit.ok.json", "orbit.schema.json");
@@ -314,6 +315,19 @@ async function probeHost() {
     }
   } else {
     skips.push("sessions SKIP: features.sessions false");
+  }
+
+  if (features.workbench) {
+    const workbenchSchema = loadSchema("workbench.schema.json");
+    const workbench = await get("/api/workbench");
+    if (!workbench.res.ok) failures.push(`GET /api/workbench → ${workbench.res.status}`);
+    else {
+      const errs = validate(workbench.json, workbenchSchema, "$", workbenchSchema);
+      if (errs.length) failures.push(`workbench: ${errs.join("; ")}`);
+      else ok.push("GET /api/workbench");
+    }
+  } else {
+    skips.push("workbench SKIP: features.workbench false");
   }
 
   if (features.settings) {

@@ -54,6 +54,7 @@
         "board": { "type": "boolean", "default": false },
         "chat": { "type": "boolean", "default": false },
         "sessions": { "type": "boolean", "default": false },
+        "workbench": { "type": "boolean", "default": false },
         "settings": { "type": "boolean", "default": false },
         "orbit": { "type": "boolean", "default": false },
         "automation": { "type": "boolean", "default": false },

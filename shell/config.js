@@ -59,6 +59,7 @@ export async function loadShellConfig() {
     board: raw.features?.board === true,
     chat: raw.features?.chat === true,
     sessions: raw.features?.sessions === true,
+    workbench: raw.features?.workbench === true,
     settings: raw.features?.settings === true,
     orbit: raw.features?.orbit === true,
     automation: raw.features?.automation === true,

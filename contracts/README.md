@@ -13,6 +13,7 @@ Normative schemas and examples for hosting the **shell** static UI (`shell/dist`
 | [`schemas/chat-history.schema.json`](schemas/chat-history.schema.json) | `GET /api/chat/history` |
 | [`schemas/chat-event-envelope.schema.json`](schemas/chat-event-envelope.schema.json) | Shared event shape + WebSocket frames |
 | [`schemas/sessions.schema.json`](schemas/sessions.schema.json) | `GET /api/sessions` |
+| [`schemas/workbench.schema.json`](schemas/workbench.schema.json) | `GET /api/workbench` |
 | [`schemas/settings.schema.json`](schemas/settings.schema.json) | `GET/PUT /api/settings` |
 | [`schemas/orbit.schema.json`](schemas/orbit.schema.json) | `GET /api/orbit` |
 | [`schemas/board-action-body.schema.json`](schemas/board-action-body.schema.json) | Board action POST body |
@@ -33,6 +34,7 @@ Normative schemas and examples for hosting the **shell** static UI (`shell/dist`
 | [`examples/chat-ws-ready.json`](examples/chat-ws-ready.json) | `chat-event-envelope` (server → client) |
 | [`examples/chat-ws-snapshot.json`](examples/chat-ws-snapshot.json) | `chat-event-envelope` (server → client) |
 | [`examples/sessions.ok.json`](examples/sessions.ok.json) | `sessions` |
+| [`examples/workbench.ok.json`](examples/workbench.ok.json) | `workbench` |
 | [`examples/settings.ok.json`](examples/settings.ok.json) | `settings` |
 | [`examples/settings.422.json`](examples/settings.422.json) | `error` (with `fields`) |
 | [`examples/orbit.ok.json`](examples/orbit.ok.json) | `orbit` |
