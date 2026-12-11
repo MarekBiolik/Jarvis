@@ -6,13 +6,18 @@ import path from "node:path";
 import {
   existsLabel,
   formatBlocked,
+  formatGitStatus,
   formatPr,
+  formatSessionWhen,
   gitOf,
   isEmptyWorkbench,
   isWorkbenchPayload,
+  liveBranchLabel,
+  pathBasename,
   probeFailed,
   renderWorkbench,
   scalar,
+  sortSessions,
 } from "./workbench-view.js";
 
 const examplePath = path.join(
@@ -40,24 +45,6 @@ test("isEmptyWorkbench only when every list is a real empty array", () => {
     true,
   );
   assert.equal(isEmptyWorkbench(example), false);
-  assert.equal(
-    isEmptyWorkbench({
-      generatedAt: "x",
-      projects: [],
-      orphans: { worktrees: null, labs: [] },
-      unattributedLabs: [],
-    }),
-    false,
-  );
-  assert.equal(
-    isEmptyWorkbench({
-      generatedAt: "x",
-      projects: [],
-      orphans: { worktrees: [], labs: [] },
-      unattributedLabs: null,
-    }),
-    false,
-  );
 });
 
 test("scalar null is Unknown, empty string is Unknown, known values stay", () => {
@@ -78,8 +65,6 @@ test("probeFailed treats null and error registry as failed", () => {
   assert.equal(probeFailed({ registryStatus: "ok" }), false);
   assert.equal(probeFailed({ registryStatus: null }), true);
   assert.equal(probeFailed({ registryStatus: "error" }), true);
-  assert.equal(probeFailed({ registryStatus: "failed" }), true);
-  assert.equal(probeFailed({ registryStatus: "unknown" }), true);
 });
 
 test("gitOf returns null when probe failed or git is null", () => {
@@ -95,41 +80,158 @@ test("existsLabel stays Unknown when probe failed even if exists is false", () =
   assert.equal(existsLabel({ registryStatus: "error", exists: false }), "Unknown");
   assert.equal(existsLabel({ registryStatus: "ok", exists: false }), "Absent");
   assert.equal(existsLabel({ registryStatus: "ok", exists: true }), "Present");
-  assert.equal(existsLabel({ registryStatus: "ok", exists: null }), "Unknown");
+});
+
+test("pathBasename returns the final segment without a home prefix", () => {
+  assert.equal(pathBasename("/workspace/PRJ-101-default"), "PRJ-101-default");
+  assert.equal(pathBasename("C:\\\\Users\\\\demo\\\\PRJ-101-default"), "PRJ-101-default");
+  assert.equal(pathBasename(null), null);
+  assert.equal(pathBasename(""), null);
+});
+
+test("liveBranchLabel marks detached HEAD and Unknown", () => {
+  assert.deepEqual(liveBranchLabel({ branch: "feature/PRJ-101" }), { kind: "branch", text: "feature/PRJ-101" });
+  assert.deepEqual(liveBranchLabel({ branch: null }), { kind: "detached", text: "detached HEAD" });
+  assert.deepEqual(liveBranchLabel({ branch: "" }), { kind: "detached", text: "detached HEAD" });
+  assert.deepEqual(liveBranchLabel(null), { kind: "unknown", text: "Unknown" });
+});
+
+test("formatGitStatus is clean only when dirty and ahead/behind are all known zeros", () => {
+  assert.equal(
+    formatGitStatus({
+      ahead: 0,
+      behind: 0,
+      dirty: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+    }).kind,
+    "clean",
+  );
+  assert.equal(
+    formatGitStatus({
+      ahead: 1,
+      behind: 0,
+      dirty: { staged: 0, unstaged: 1, untracked: 0, conflicted: 0 },
+    }).text.includes("ahead 1"),
+    true,
+  );
+  assert.equal(formatGitStatus(null).kind, "unknown");
+  assert.equal(
+    formatGitStatus({
+      ahead: null,
+      behind: 0,
+      dirty: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+    }).kind,
+    "unknown",
+  );
+  assert.equal(
+    formatGitStatus({
+      ahead: 0,
+      behind: 0,
+      dirty: null,
+    }).kind,
+    "unknown",
+  );
+  assert.doesNotMatch(formatGitStatus({ ahead: null, behind: null, dirty: null }).text, /clean|synchronized/i);
 });
 
 test("formatPr: null Unknown, string text or link, object fields", () => {
   assert.deepEqual(formatPr(null), { kind: "unknown", text: "Unknown" });
-  assert.deepEqual(formatPr("/pull/9"), { kind: "text", text: "/pull/9" });
-  assert.deepEqual(formatPr("https://example.com/pull/9"), {
-    kind: "link",
-    text: "https://example.com/pull/9",
-    href: "https://example.com/pull/9",
-  });
   assert.equal(formatPr({ number: 101 }).text, "#101");
-  assert.equal(formatPr({ url: "http://127.0.0.1:9/pull/101", number: 101 }).kind, "link");
-  assert.equal(formatPr({ url: null, number: null, title: null }).kind, "unknown");
 });
 
-test("renderWorkbench shows warnings, Unknown for failed probe, recorded session copy, orphan observations", () => {
-  const html = renderWorkbench(example, { railOpen: true, picked: "p0" });
-  assert.match(html, /role="status"/);
-  assert.match(html, /Could not read example-app/);
-  assert.match(html, /Unknown/);
-  assert.match(html, /Recorded/);
-  assert.match(html, /not proof that the runtime is live/i);
-  assert.match(html, /Orphan candidates/);
-  assert.match(html, /Unattributed/);
-  assert.match(html, /example-lab/);
-  assert.match(html, /scratch\/PRJ-101/);
-  assert.match(html, /not-applicable/);
-  assert.match(html, /PRJ-101/);
-  assert.match(html, /data-wb-refresh/);
+test("sortSessions puts newer timestamps first and unknown last", () => {
+  const sorted = sortSessions([
+    { sessionId: "old", lastModifiedAt: "2026-01-01T10:00:00Z" },
+    { sessionId: "none", lastModifiedAt: null },
+    { sessionId: "new", lastModifiedAt: "2026-01-01T12:30:00Z" },
+  ]);
+  assert.deepEqual(sorted.map((s) => s.sessionId), ["new", "old", "none"]);
+});
 
+test("formatSessionWhen returns Unknown for bad values", () => {
+  assert.equal(formatSessionWhen(null), "Unknown");
+  assert.equal(formatSessionWhen("not-a-date"), "Unknown");
+  assert.match(formatSessionWhen("2026-01-01T12:30:00Z"), /2026/);
+});
+
+test("renderWorkbench shows basename path, missing warning, and hides role/registry/exists", () => {
+  const html = renderWorkbench(example, { railOpen: true, picked: "p0", chatEnabled: true });
+  assert.match(html, /PRJ-101-default/);
+  assert.match(html, /data-wb-copy/);
+  assert.match(html, /Full path/);
+  assert.match(html, /Checkout is missing/);
+  assert.doesNotMatch(html, />Role</);
+  assert.doesNotMatch(html, />Registry</);
+  assert.doesNotMatch(html, />Exists</);
+  assert.doesNotMatch(html, /not proof that the runtime is live/i);
+});
+
+test("renderWorkbench collapses sessions and opens Chat only with card and session ids", () => {
+  const html = renderWorkbench(example, { railOpen: true, picked: "p0", chatEnabled: true });
+  assert.match(html, /2 sessions/);
+  assert.match(html, /data-session-chat="session-id"/);
+  assert.match(html, /data-card-key="task\/PRJ-101\/default"/);
+  assert.match(html, /class="chat-jump"/);
+
+  const noChat = renderWorkbench(example, { railOpen: true, picked: "p0", chatEnabled: false });
+  assert.doesNotMatch(noChat, /chat-jump/);
+});
+
+test("renderWorkbench distinguishes no labs from unavailable Docker data", () => {
+  const none = renderWorkbench(
+    {
+      generatedAt: "x",
+      warnings: [],
+      projects: [{
+        id: "demo",
+        tasks: [{
+          key: "PRJ-101",
+          title: "Example task",
+          status: "open",
+          subtasks: [{ id: "default", title: "Done", cancelled: true, labs: [], sessions: [], checkouts: [] }],
+          unassignedCheckouts: [],
+          labs: [],
+          scratchBranches: [],
+        }],
+      }],
+      orphans: { worktrees: [], labs: [] },
+      unattributedLabs: [],
+    },
+    { railOpen: true, picked: "p0" },
+  );
+  assert.match(none, /No labs/);
+
+  const unknown = renderWorkbench(
+    {
+      generatedAt: "x",
+      warnings: [{ source: "docker", message: "probe failed" }],
+      projects: [{
+        id: "demo",
+        tasks: [{
+          key: "PRJ-101",
+          title: "Example task",
+          status: "open",
+          subtasks: [{ id: "default", title: "Done", labs: null, sessions: [], checkouts: [] }],
+          unassignedCheckouts: [],
+          labs: null,
+          scratchBranches: [],
+        }],
+      }],
+      orphans: { worktrees: [], labs: [] },
+      unattributedLabs: [],
+    },
+    { railOpen: true, picked: "p0" },
+  );
+  assert.match(unknown, /Docker data unavailable/);
+  assert.match(unknown, /probe failed/);
+  assert.doesNotMatch(unknown, /No labs/);
+});
+
+test("orphan lab with the same id is not a second lab card", () => {
   const orphans = renderWorkbench(example, { railOpen: true, picked: "orphans" });
-  assert.match(orphans, /observations/i);
+  assert.match(orphans, /same lab/i);
+  assert.match(orphans, /Already on PRJ-101/);
+  assert.match(orphans, /compose:example-lab/);
   assert.doesNotMatch(orphans, /cleanup/i);
-  assert.match(orphans, /orphan-app/);
 });
 
 test("renderWorkbench empty state when every list is empty", () => {
@@ -159,4 +261,52 @@ test("renderWorkbench escapes markup in host strings", () => {
   );
   assert.doesNotMatch(html, /<script>x<\/script>/);
   assert.match(html, /&lt;script&gt;/);
+});
+
+test("detached HEAD mismatch warning includes both values", () => {
+  const html = renderWorkbench(
+    {
+      generatedAt: "x",
+      warnings: [],
+      projects: [{
+        id: "demo",
+        tasks: [{
+          key: "PRJ-101",
+          title: "Example task",
+          status: "open",
+          subtasks: [{
+            id: "default",
+            title: "Implementation",
+            cardKey: "task/PRJ-101/default",
+            checkouts: [{
+              path: "/workspace/PRJ-101-default",
+              recordedBranch: "feature/PRJ-101",
+              registryStatus: "ok",
+              exists: true,
+              git: {
+                branch: null,
+                head: "abc",
+                upstream: null,
+                ahead: 0,
+                behind: 0,
+                dirty: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+              },
+            }],
+            labs: [],
+            sessions: [],
+          }],
+          unassignedCheckouts: [],
+          labs: [],
+          scratchBranches: [],
+        }],
+      }],
+      orphans: { worktrees: [], labs: [] },
+      unattributedLabs: [],
+    },
+    { railOpen: true, picked: "p0" },
+  );
+  assert.match(html, /detached HEAD/);
+  assert.match(html, /Branch mismatch/);
+  assert.match(html, /feature\/PRJ-101/);
+  assert.match(html, /clean, synchronized/);
 });

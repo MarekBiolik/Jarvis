@@ -13,6 +13,10 @@ function root() {
   return document.getElementById("run-workbench");
 }
 
+function chatEnabled() {
+  return window.__SHELL_FEATURES__?.chat === true;
+}
+
 function render() {
   const el = root();
   if (!el) return;
@@ -38,6 +42,7 @@ function render() {
   el.innerHTML = renderWorkbench(state.payload, {
     railOpen: state.railOpen,
     picked: state.picked,
+    chatEnabled: chatEnabled(),
   });
 }
 
@@ -80,6 +85,23 @@ async function loadWorkbench() {
   }
 }
 
+async function copyPath(button) {
+  const path = button?.dataset?.path;
+  if (!path) return;
+  try {
+    await navigator.clipboard.writeText(path);
+    button.textContent = "Copied";
+    setTimeout(() => {
+      if (button.isConnected) button.textContent = "Copy";
+    }, 1200);
+  } catch {
+    button.textContent = "Copy failed";
+    setTimeout(() => {
+      if (button.isConnected) button.textContent = "Copy";
+    }, 1200);
+  }
+}
+
 function bind() {
   const el = root();
   if (!el) return;
@@ -91,6 +113,28 @@ function bind() {
     if (event.target.closest("[data-wb-rail]")) {
       state.railOpen = !state.railOpen;
       render();
+      return;
+    }
+    const copy = event.target.closest("[data-wb-copy]");
+    if (copy) {
+      event.preventDefault();
+      void copyPath(copy);
+      return;
+    }
+    const chatJump = event.target.closest("[data-session-chat]");
+    if (chatJump) {
+      const cardKey = chatJump.dataset.cardKey;
+      const sessionId = chatJump.dataset.sessionChat;
+      if (!cardKey || !sessionId) return;
+      window.dispatchEvent(
+        new CustomEvent("jarvis:select-card", {
+          detail: {
+            cardKey,
+            openPipeline: true,
+            sessionId,
+          },
+        }),
+      );
       return;
     }
     const pick = event.target.closest("[data-wb-pick]");
