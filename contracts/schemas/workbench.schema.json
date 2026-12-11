@@ -201,7 +201,8 @@
         "status": { "type": ["string", "null"] },
         "reason": { "type": ["string", "null"] },
         "current": { "type": ["boolean", "null"] },
-        "retired": { "type": ["boolean", "null"] }
+        "retired": { "type": ["boolean", "null"] },
+        "lastModifiedAt": { "type": ["string", "null"] }
       }
     },
     "scratchBranch": {

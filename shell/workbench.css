@@ -309,6 +309,116 @@
   color: var(--g100, #dcdcdc);
 }
 
+#run-workbench .wb-path {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+#run-workbench .wb-path-base {
+  font: 500 0.85rem/1.2 var(--mono);
+  color: var(--white);
+}
+
+#run-workbench .wb-path-full {
+  display: inline;
+}
+
+#run-workbench .wb-path-full summary {
+  cursor: pointer;
+  color: var(--accent);
+  font: 500 0.68rem/1 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  list-style: none;
+}
+
+#run-workbench .wb-path-full summary::-webkit-details-marker { display: none; }
+
+#run-workbench .wb-path-full code {
+  display: block;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--g700, #3c3c3c);
+  border-radius: 6px;
+  color: var(--g100, #dcdcdc);
+  font: 400 0.72rem/1.35 var(--mono);
+  word-break: break-all;
+}
+
+#run-workbench .wb-copy {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 0.68rem;
+}
+
+#run-workbench .wb-inline-warn {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--warn, #f5c518);
+  border-radius: 0 6px 6px 0;
+  background: rgba(245, 197, 24, 0.08);
+  color: var(--warn, #f5c518);
+}
+
+#run-workbench .wb-git-extra {
+  margin: 6px 0 10px;
+}
+
+#run-workbench .wb-git-extra summary {
+  cursor: pointer;
+  color: var(--g500);
+  font: 500 0.68rem/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  list-style: none;
+}
+
+#run-workbench .wb-git-extra summary::-webkit-details-marker { display: none; }
+
+#run-workbench .wb-sessions-block {
+  margin: 8px 0;
+}
+
+#run-workbench .wb-sessions-block > summary {
+  cursor: pointer;
+  color: var(--g300);
+  font: 500 0.78rem/1.3 var(--mono);
+  list-style: none;
+}
+
+#run-workbench .wb-sessions-block > summary::-webkit-details-marker { display: none; }
+
+#run-workbench .wb-session-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+}
+
+#run-workbench .wb-session-main { flex: 1; min-width: 0; }
+
+#run-workbench .chat-jump {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--g900, #121212);
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--g900, #121212);
+  font: 500 0.72rem/1 var(--mono);
+  cursor: pointer;
+}
+
+#run-workbench .chat-jump:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 2px;
+}
+
+#run-workbench .wb-checkout { margin-bottom: 10px; }
+
 #run-workbench a { color: var(--accent); }
 
 @media (max-width: 900px) {

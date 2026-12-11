@@ -32,7 +32,7 @@
                 {
                   "id": "example-app@feature",
                   "repository": "example-app",
-                  "path": "/workspace/example-app",
+                  "path": "/workspace/PRJ-101-default",
                   "role": "pr",
                   "recordedBranch": "feature/PRJ-101",
                   "registryStatus": "ok",
@@ -52,6 +52,16 @@
                   }
                 },
                 {
+                  "id": "example-app@missing",
+                  "repository": "example-app",
+                  "path": "/workspace/PRJ-101-missing",
+                  "role": "base",
+                  "recordedBranch": "feature/PRJ-101",
+                  "registryStatus": "ok",
+                  "exists": false,
+                  "git": null
+                },
+                {
                   "id": "example-app@probe",
                   "repository": "example-app",
                   "path": "/workspace/example-app-missing",
@@ -67,7 +77,7 @@
                   "id": "compose:example-lab",
                   "project": "example-lab",
                   "kind": "compose",
-                  "roots": ["/workspace/example-app"],
+                  "roots": ["/workspace/PRJ-101-default"],
                   "owner": null,
                   "ownerStatus": "not-applicable",
                   "attribution": "working-dir",
@@ -108,12 +118,22 @@
               ],
               "sessions": [
                 {
+                  "runtimeId": "runtime-old",
+                  "sessionId": "session-old",
+                  "status": "idle",
+                  "reason": null,
+                  "current": false,
+                  "retired": true,
+                  "lastModifiedAt": null
+                },
+                {
                   "runtimeId": "runtime-id",
                   "sessionId": "session-id",
                   "status": "waiting",
                   "reason": "Review requested",
                   "current": true,
-                  "retired": false
+                  "retired": false,
+                  "lastModifiedAt": "2026-01-01T12:30:00Z"
                 }
               ]
             }
@@ -173,7 +193,20 @@
         "head": null
       }
     ],
-    "labs": []
+    "labs": [
+      {
+        "id": "compose:example-lab",
+        "project": "example-lab",
+        "kind": "compose",
+        "roots": ["/workspace/PRJ-101-default"],
+        "owner": null,
+        "ownerStatus": "not-applicable",
+        "attribution": "working-dir",
+        "state": "running",
+        "services": [],
+        "links": []
+      }
+    ]
   },
   "unattributedLabs": [
     {

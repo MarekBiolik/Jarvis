@@ -19,7 +19,7 @@
 - Optional shell-config paths: `noticeAction`, `boardFormAction`.
 - Orbit nodes may include optional `desc`, `body`, `file`, `project`, `size`, `color` (legacy `tint`), and `mtime` (SKILL.md file mtime in Unix epoch ms) for the existing Orbit sheet. Skill ids stay unique across sources (`skill:<source>/<layout>/<name>`). Structure edges bind project skills to repository nodes; hosts may omit the new fields.
 - Sessions ledger may include optional `repository`, `calls`, association `project`/`subtask`, and `cache.read`/`cache.write` `{ value, partial }`. Hosts may omit them; existing token fields stay for older consumers.
-- Optional `features.workbench` enables read-only `GET /api/workbench` (projects → tasks → subtasks, checkouts, labs, recorded sessions, scratch branches, orphan candidates, unattributed labs). Warnings are `{ source, message }`. Null probes stay Unknown. Do not bump contractVersion.
+- Optional `features.workbench` enables read-only `GET /api/workbench` (projects → tasks → subtasks, checkouts, labs, recorded sessions, scratch branches, orphan candidates, unattributed labs). Warnings are `{ source, message }`. Null probes stay Unknown. Recorded sessions may include optional `lastModifiedAt`. Do not bump contractVersion.
 - No `contractVersion` bump — hosts may omit the new fields.
 
 ## 1 (initial)
