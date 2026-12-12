@@ -368,41 +368,45 @@ function startSecondBrain(isDemo) {
   };
   function skillsDeck() {
     const skills = nodes.filter((n) => n.type === 'skill');
+    const copilotUsage = BRAIN.stats?.usage?.source === 'copilot';
     const groups = Deck.buildGroups(skills, { byId, apps: APPS });
-    const hasUsage = skills.some((n) => n.usageCount > 0 || (BRAIN.stats && BRAIN.stats.usage));
+    const hasUsage = skills.some((n) => n.usageCount > 0 || n.lastUsedAt || (BRAIN.stats && BRAIN.stats.usage));
+    const collected = Date.parse(BRAIN.stats?.usage?.generatedAt || '');
     const total = skills.reduce((s, n) => s + tokens(n), 0);
-    const used = skills.filter((n) => (n.usageCount || 0) > 0).length;
+    const used = skills.filter((n) => (n.usageCount || 0) > 0 || n.lastUsedAt).length;
     if (deckFilter !== 'all' && !groups.some((g) => g.key === deckFilter)) deckFilter = 'all';
     const list = Deck.filterByGroup(skills, deckFilter)
       .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0) || Deck.cardMeta(a, groups).localeCompare(Deck.cardMeta(b, groups)) || a.label.localeCompare(b.label));
     // Scale against used skills in the current filter so a never-used giant can't shrink the whole deck.
-    const scalePool = hasUsage ? list.filter((n) => (n.usageCount || 0) > 0) : list;
+    const scalePool = hasUsage ? list.filter((n) => (n.usageCount || 0) > 0 || n.lastUsedAt) : list;
     const maxTok = Math.max(1, ...(scalePool.length ? scalePool : list).map(tokens));
     const seg = [['all', `All (${skills.length})`], ...groups.map((g) => [g.key, `${g.display} (${g.nodes.length})`])]
       .map(([k, l]) => `<button class="tab ${deckFilter === k ? 'on' : ''}" data-filter="${k}" aria-pressed="${deckFilter === k}">${esc(l)}</button>`).join('');
     const headSmall = hasUsage
-      ? `${used} used · ${skills.length - used} never · ~${fmtTok(total)} tokens`
+      ? `${used} used · ${skills.length - used} ${copilotUsage ? 'not observed' : 'never'} · ~${fmtTok(total)} tokens`
       : `~${fmtTok(total)} tokens`;
     return `
       <div class="deck-head">
         <div>
-          <div class="eyebrow">SKILLS · ${hasUsage ? 'USAGE FROM TRANSCRIPTS' : 'WHERE THEY LIVE'}</div>
+          <div class="eyebrow">SKILLS · ${hasUsage ? (copilotUsage ? 'RECORDED USAGE' : 'USAGE FROM TRANSCRIPTS') : 'WHERE THEY LIVE'}</div>
           <div class="deck-title-row">
             <h2>${skills.length} skills <small>${esc(headSmall)}</small></h2>
-            <button type="button" class="deck-scan-usage" data-scan-usage title="Scan Cursor transcripts for last skill use">Scan usage</button>
+            <button type="button" class="deck-scan-usage" data-scan-usage title="Scan local history for skill use">Scan usage</button>
           </div>
+          ${copilotUsage && Number.isFinite(collected) ? `<small>Collected <span data-collected-at="${collected}">${esc(ago(collected))}</span></small>` : ''}
         </div>
         <div class="seg">${seg}</div>
       </div>
+      ${(BRAIN.stats?.usageErrors || []).map((error) => `<p role="alert">${esc(error)}</p>`).join('')}
       <div class="cards">${list.map((n) => {
         const uses = n.usageCount || 0;
         const tok = tokens(n);
         const barPct = Math.min(100, Math.max(2, (tok / maxTok) * 100));
         const usedLabel = hasUsage
-          ? (uses ? ago(n.lastUsedAt) : 'never used')
+          ? (n.lastUsedAt ? ago(n.lastUsedAt) : (copilotUsage ? 'not observed' : 'never used'))
           : '';
         return `
-        <button class="card ${hasUsage && !uses ? 'unused' : ''}" data-id="${esc(n.id)}" style="--c:${n.color}">
+        <button class="card ${hasUsage && !uses && !n.lastUsedAt ? 'unused' : ''}" data-id="${esc(n.id)}" style="--c:${n.color}">
           <span class="ico">${icon(n)}</span>
           <span class="name">${esc(n.label)}</span>
           <span class="cmeta">${esc(Deck.cardMeta(n, groups))}</span>
@@ -410,7 +414,7 @@ function startSecondBrain(isDemo) {
           <span class="bar" title="Context size vs the largest skill"><i style="width:${barPct.toFixed(1)}%"></i></span>
           <span class="tok">
             <span class="tok-size">~${esc(fmtTok(tok))} tok</span>
-            ${usedLabel ? `<span class="tok-used">${esc(usedLabel)}</span>` : ''}
+            ${usedLabel ? `<span class="tok-used"${n.lastUsedAt ? ` data-last-used="${n.lastUsedAt}"` : ''}>${esc(usedLabel)}</span>` : ''}
           </span>
         </button>`;
       }).join('') || '<div class="empty">Nothing here.</div>'}
@@ -753,7 +757,9 @@ function startSecondBrain(isDemo) {
       n.file ? ['SOURCE', n.file] : null,
       n.mtime ? ['MODIFIED', `${stamp(n.mtime)} · ${ago(n.mtime)}`] : null,
       n.size ? ['SIZE', `${bytes(n.size)} · ~${fmtTok(tokens(n))} tokens`] : null,
-      n.type === 'skill' ? ['USES', n.usageCount ? `${n.usageCount} transcript hit${n.usageCount === 1 ? '' : 's'}` : 'never (in scanned transcripts)'] : null,
+      n.type === 'skill' ? ['USES', BRAIN.stats?.usage?.source === 'copilot'
+        ? `${n.usageCount} recorded invocation${n.usageCount === 1 ? '' : 's'}`
+        : n.usageCount ? `${n.usageCount} transcript hit${n.usageCount === 1 ? '' : 's'}` : 'never (in scanned transcripts)'] : null,
       n.type === 'skill' && n.lastUsedAt ? ['LAST USED', `${stamp(n.lastUsedAt)} · ${ago(n.lastUsedAt)}`] : null,
       ['SYNAPSES', String(n.degree)],
     ].filter(Boolean);
@@ -775,7 +781,7 @@ function startSecondBrain(isDemo) {
       : `<p>${n.body ? esc(n.body) : 'A hub that routes every node below it into the core.'}</p>`;
     const payload = !n.body && n.size && S.public ? '<p class="withheld">Contents withheld in this public build. Titles, links and descriptions only.</p>' : body;
     panelBody.innerHTML = `
-      <dl class="meta">${meta.map(([k, v, hl]) => `<dt>${k}</dt><dd class="${hl === true ? 'hl' : hl || ''}">${esc(v)}</dd>`).join('')}</dl>
+      <dl class="meta">${meta.map(([k, v, hl]) => `<dt>${k}</dt><dd class="${hl === true ? 'hl' : hl || ''}"${k === 'LAST USED' ? ` data-last-used-detail="${n.lastUsedAt}"` : ''}>${esc(v)}</dd>`).join('')}</dl>
       <div class="sec">SYNAPSES · ${linked.length}</div>
       <div class="links">${linked.map((m) => `<button data-id="${esc(m.id)}" style="--c:${m.color}"><span class="lbl">${esc(m.label)}</span><span class="ty">${esc(TYPE_NAMES[m.type])}</span></button>`).join('')}</div>
       <div class="sec">PAYLOAD</div>
@@ -982,6 +988,14 @@ function startSecondBrain(isDemo) {
   const clock = $('#clock');
   const tickClock = () => { clock.textContent = new Date().toLocaleTimeString([], { hour12: false }); };
   tickClock(); setInterval(tickClock, 1000);
+  setInterval(() => {
+    deck.querySelectorAll('[data-last-used]').forEach((el) => { el.textContent = ago(Number(el.dataset.lastUsed)); });
+    deck.querySelectorAll('[data-collected-at]').forEach((el) => { el.textContent = ago(Number(el.dataset.collectedAt)); });
+    panelBody.querySelectorAll('[data-last-used-detail]').forEach((el) => {
+      const time = Number(el.dataset.lastUsedDetail);
+      el.textContent = `${stamp(time)} · ${ago(time)}`;
+    });
+  }, 60000);
 
   // ---------- buttons, drawer, modal, keys ----------
   const orbitBtn = $('#orbit'), speed = $('#speed');

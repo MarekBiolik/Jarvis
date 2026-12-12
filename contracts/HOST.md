@@ -129,6 +129,12 @@ Offline scan helper: `npm run orbit-scan -- --sources <sources.json> --out <dir>
 
 Skill discovery (offline scanner): a `skills` source path may be a flat pack (`*/SKILL.md`) and/or contain `.github/skills` / `.cursor/skills`. Projects discover their own `.github/skills` and `.cursor/skills`. Node ids stay unique across sources (`skill:<source>/<layout>/<name>`). Optional node fields `desc`, `body`, `file`, `project`, `size`, `color` (legacy `tint`), and `mtime` (SKILL.md modification time in Unix epoch milliseconds) feed the existing Orbit sheet. Project nodes use public type `project` and sit on structure edges from `core`; project skills link from their repository node, global skills from `core`. A project edge is enough for the UI to inherit repository color when a skill omits `color`. Do not invent dates when `mtime` is absent.
 
+For `stats.usage.source: "copilot"`, optional skill `usageCount` counts recorded
+invocations and `lastUsedAt` is the latest observed invocation in Unix epoch
+milliseconds. Both may be incomplete when historical sources are unavailable;
+zero or absent dates mean no observation, not proof of no use. Hosts may expose
+collection errors in `stats.usageErrors` as an array of strings.
+
 ## Optional features (flags)
 
 `shell-config.json` → `features` toggles top-level shell areas. Omit or set `false` to hide a surface:

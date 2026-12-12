@@ -8,6 +8,9 @@
 - Optional Sessions `collectedAt` and `POST /api/analytics/collect` support
   manual local analytics collection (Board write intent). Read-only hosts omit
   `collectedAt` and reject the write.
+- Orbit skills may include optional `usageCount` and `lastUsedAt`. When
+  `stats.usage.source` is `copilot`, absent dates mean not observed (not never
+  used); hosts may expose `stats.usageErrors` string arrays.
 - Optional `chatWriteIntent`, `paths.legacyWs`, and `paths.recovery` support hosts
   with separate chat write guards, legacy live sessions and recovery questions.
 - Optional `features.previewInMine` puts retained and unverified cards in Mine

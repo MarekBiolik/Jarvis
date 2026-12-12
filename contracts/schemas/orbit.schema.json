@@ -46,6 +46,16 @@
           "mtime": {
             "type": "number",
             "description": "Optional SKILL.md file modification time as Unix epoch milliseconds. Not build time, scan time, or usage."
+          },
+          "usageCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Observed invocations for Copilot sources; a lower bound when source history is incomplete."
+          },
+          "lastUsedAt": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Last observed invocation as Unix epoch milliseconds; zero means unknown."
           }
         }
       }
