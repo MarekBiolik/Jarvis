@@ -383,8 +383,34 @@ export function createState() {
       nodes: [{ id: "core", label: "Jarvis", type: "core" }],
       edges: [],
     },
+    otherSessionsLedger: {
+      generatedAt: now(),
+      scope: "other",
+      scopes: ["tracked", "other"],
+      warnings: [],
+      sessions: [
+        {
+          id: "session-other",
+          title: "Session other",
+          status: null,
+          startedAt: "2026-01-03T08:00:00Z",
+          lastRecordedAt: "2026-01-03T09:30:00Z",
+          repository: "example-repo",
+          calls: 4,
+          project: null,
+          associations: [],
+          sources: [],
+          models: [{ model: "model-a", calls: 4, credits: 0.8, creditsPartial: false }],
+          credits: { value: 0.8, partial: false },
+          tokens: { input: 1200, output: 300, inputPartial: false, outputPartial: false },
+          cache: { read: { value: null, partial: false }, write: { value: null, partial: false } },
+        },
+      ],
+    },
     sessionsLedger: {
       generatedAt: now(),
+      scope: "tracked",
+      scopes: ["tracked", "other"],
       warnings: ["Ledger fixture-x skipped: unreadable"],
       sessions: [
         {
@@ -1150,7 +1176,10 @@ export function createDemoServer(
       }
 
       if (req.method === "GET" && url.pathname === "/api/sessions") {
-        send(res, 200, state.sessionsLedger);
+        const scope = url.searchParams.get("scope") ?? "tracked";
+        if (scope === "other") send(res, 200, state.otherSessionsLedger);
+        else if (scope === "tracked") send(res, 200, state.sessionsLedger);
+        else send(res, 400, { error: { code: "invalid_scope", message: `Unsupported session scope: ${scope}` } });
         return;
       }
 
