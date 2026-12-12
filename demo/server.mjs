@@ -385,6 +385,7 @@ export function createState() {
     },
     otherSessionsLedger: {
       generatedAt: now(),
+      collectedAt: null,
       scope: "other",
       scopes: ["tracked", "other"],
       warnings: [],
@@ -409,6 +410,7 @@ export function createState() {
     },
     sessionsLedger: {
       generatedAt: now(),
+      collectedAt: null,
       scope: "tracked",
       scopes: ["tracked", "other"],
       warnings: ["Ledger fixture-x skipped: unreadable"],
@@ -1180,6 +1182,19 @@ export function createDemoServer(
         if (scope === "other") send(res, 200, state.otherSessionsLedger);
         else if (scope === "tracked") send(res, 200, state.sessionsLedger);
         else send(res, 400, { error: { code: "invalid_scope", message: `Unsupported session scope: ${scope}` } });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/analytics/collect") {
+        if (state.shellConfig.readOnly) {
+          send(res, 403, { error: { code: "read_only", message: "Analytics collection disabled" } });
+          return;
+        }
+        if (!requireIntent(req, res)) return;
+        const collectedAt = now();
+        state.sessionsLedger.collectedAt = collectedAt;
+        state.otherSessionsLedger.collectedAt = collectedAt;
+        send(res, 200, { ok: true, collectedAt });
         return;
       }
 

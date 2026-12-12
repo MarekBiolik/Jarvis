@@ -5,6 +5,9 @@
 - Optional Sessions `scope` / `scopes` (`tracked` | `other`) support a second
   read-only ledger group for local sessions without a Jarvis or Brain link.
   Unknown scopes return `400`. Hosts without `scopes` keep a single list.
+- Optional Sessions `collectedAt` and `POST /api/analytics/collect` support
+  manual local analytics collection (Board write intent). Read-only hosts omit
+  `collectedAt` and reject the write.
 - Optional `chatWriteIntent`, `paths.legacyWs`, and `paths.recovery` support hosts
   with separate chat write guards, legacy live sessions and recovery questions.
 - Optional `features.previewInMine` puts retained and unverified cards in Mine
