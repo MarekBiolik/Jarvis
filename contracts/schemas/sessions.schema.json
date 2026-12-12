@@ -5,6 +5,8 @@
   "required": ["generatedAt", "sessions"],
   "properties": {
     "generatedAt": { "type": "string" },
+    "scope": { "enum": ["tracked", "other"] },
+    "scopes": { "type": "array", "items": { "enum": ["tracked", "other"] } },
     "warnings": { "type": "array", "items": { "type": "string" } },
     "sessions": {
       "type": "array",

@@ -1,7 +1,23 @@
 /** Sessions ledger from GET /api/sessions (host-provided AI credits). */
 import { formatCredits, sumCredits } from "./lib/credits.js";
 
+const SCOPE_LABELS = { tracked: "Tracked", other: "Other" };
+const FILTER_KEYS = ["project", "status", "task", "phase", "model", "creditsOnly", "advancedOpen", "q", "groupBy",
+  "selectedSessionId"];
+
+function filterDefaults(scope) {
+  return {
+    project: "all", status: "all", task: "all", phase: "all", model: "all", creditsOnly: false,
+    advancedOpen: false, q: "", groupBy: scope === "other" ? "none" : "task", selectedSessionId: null,
+  };
+}
+
+const savedFilters = {};
+
 const state = {
+  scope: "tracked",
+  scopes: null,
+  requestId: 0,
   project: "all",
   status: "all",
   task: "all",
@@ -25,6 +41,10 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+function isOther() {
+  return state.scope === "other";
+}
+
 function sessionsList() {
   return state.payload?.sessions ?? [];
 }
@@ -42,7 +62,7 @@ function label(session, field) {
 function filteredSessions() {
   const q = state.q.trim().toLowerCase();
   return sessionsList().filter((s) => {
-    if (state.project !== "all") {
+    if (!isOther() && state.project !== "all") {
       const selectedLabel = projectOptions().find(([id]) => id === state.project)?.[1];
       const matchesId = s.project?.id === state.project;
       const matchesLabel =
@@ -52,9 +72,9 @@ function filteredSessions() {
         state.project === "none" && !s.project && !values(s, "project").length;
       if (!matchesId && !matchesLabel && !matchesNone) return false;
     }
-    if (state.status !== "all" && s.status !== state.status) return false;
-    if (state.phase !== "all" && !values(s, "phase").includes(state.phase)) return false;
-    if (state.task !== "all") {
+    if (!isOther() && state.status !== "all" && s.status !== state.status) return false;
+    if (!isOther() && state.phase !== "all" && !values(s, "phase").includes(state.phase)) return false;
+    if (!isOther() && state.task !== "all") {
       const tasks = (s.associations ?? []).map((a) => a.task);
       if (!tasks.includes(state.task)) return false;
     }
@@ -66,6 +86,10 @@ function filteredSessions() {
       return false;
     }
     if (!q) return true;
+    if (isOther()) {
+      const hay = `${s.title ?? ""} ${s.id} ${s.repository ?? ""}`.toLowerCase();
+      return hay.includes(q);
+    }
     const hay = `${s.title ?? ""} ${s.id} ${s.repository ?? ""} ${values(s, "project").join(" ")} ${(s.associations ?? [])
       .map((a) => `${a.task ?? ""} ${a.phase ?? ""} ${a.subtask ?? ""} ${a.project ?? ""}`)
       .join(" ")}`.toLowerCase();
@@ -85,6 +109,12 @@ function projectOptions() {
   return [...ids.entries()];
 }
 
+function when(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleString();
+}
+
 function renderCredits(credits) {
   const f = formatCredits(credits?.value, { partial: credits?.partial });
   const partial = f.partial
@@ -93,9 +123,53 @@ function renderCredits(credits) {
   return `<span title="${escapeHtml(f.title || "")}">${escapeHtml(f.text)}</span>${partial}`;
 }
 
+function renderScopeTabs() {
+  if (!state.scopes?.includes("other")) return "";
+  return `<div class="seg sessions-scope" role="tablist" aria-label="Session group">
+    ${["tracked", "other"].map((scope) => {
+      const selected = state.scope === scope;
+      return `<button type="button" role="tab" data-scope="${scope}" class="${selected ? "on" : ""}"
+        aria-selected="${selected}" tabindex="${selected ? 0 : -1}" aria-controls="ledger-main">${SCOPE_LABELS[scope]}</button>`;
+    }).join("")}
+  </div>`;
+}
+
+function modelOptions() {
+  return [
+    ...new Set(sessionsList().flatMap((s) => (s.models ?? []).map((m) => m.model).filter(Boolean))),
+  ];
+}
+
+function renderOtherToolbar(toolbar, rows) {
+  toolbar.innerHTML = `
+    ${renderScopeTabs()}
+    <label>Search <input type="search" data-filter="q" placeholder="session / repository" value="${escapeHtml(state.q)}"></label>
+    <label>Model
+      <select data-filter="model">
+        <option value="all">all</option>
+        ${modelOptions().map((m) => `<option value="${escapeHtml(m)}" ${state.model === m ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}
+      </select>
+    </label>
+    <label class="chk"><input type="checkbox" data-filter="creditsOnly" ${state.creditsOnly ? "checked" : ""}> only with credits</label>
+    <div class="toolbar-trail">
+      <p class="count" data-sessions-count title="Local Copilot sessions without a Jarvis or Brain link">${rows.length} sessions</p>
+    </div>
+  `;
+}
+
 function renderToolbar(rows) {
   const toolbar = document.getElementById("toolbar");
   if (!toolbar) return;
+  const tabFocused = Boolean(document.activeElement?.closest?.("#toolbar [data-scope]"));
+  renderToolbarContent(toolbar, rows);
+  if (tabFocused) toolbar.querySelector(`[data-scope="${state.scope}"]`)?.focus();
+}
+
+function renderToolbarContent(toolbar, rows) {
+  if (isOther()) {
+    renderOtherToolbar(toolbar, rows);
+    return;
+  }
   const projects = projectOptions()
     .map(
       ([id, label]) =>
@@ -108,10 +182,9 @@ function renderToolbar(rows) {
       sessionsList().flatMap((s) => (s.associations ?? []).map((a) => a.task).filter(Boolean)),
     ),
   ];
-  const models = [
-    ...new Set(sessionsList().flatMap((s) => (s.models ?? []).map((m) => m.model).filter(Boolean))),
-  ];
+  const models = modelOptions();
   toolbar.innerHTML = `
+    ${renderScopeTabs()}
     <label>Project
       <select data-filter="project">
         <option value="all">all</option>${projects}
@@ -179,6 +252,9 @@ function renderTable(rows) {
        </details>`
     : "";
 
+  const columns = isOther()
+    ? ["Session", "Repository", "Started", "Last recorded", "Model", "AI credits"]
+    : ["Project", "Task", "Phase", "Subtask", "Recorded status", "Session", "Model", "AI credits"];
   const groups = new Map();
   for (const s of rows) {
     const key = groupKey(s);
@@ -199,27 +275,36 @@ function renderTable(rows) {
         .map((s) => {
           const cell = (value) => `<td title="${escapeHtml(value)}">${escapeHtml(value)}</td>`;
           const sessionId = s.id.length > 8 ? `${s.id.slice(0, 8)}…` : s.id;
-          return `<tr class="${s.id === state.selectedSessionId ? "on" : ""}" data-session="${escapeHtml(s.id)}" tabindex="0">
-            ${cell(label(s, "project"))}
+          const models = cell((s.models ?? []).map((m) => m.model).filter(Boolean).join(", ") || "Unknown");
+          const cells = isOther()
+            ? `<td title="${escapeHtml(s.id)}">${escapeHtml(sessionId)}</td>
+            ${cell(s.repository || "Unknown")}
+            ${cell(when(s.startedAt))}
+            ${cell(when(s.lastRecordedAt))}
+            ${models}`
+            : `${cell(label(s, "project"))}
             ${cell(label(s, "task"))}
             ${cell(label(s, "phase"))}
             ${cell(label(s, "subtask"))}
             ${cell(s.status ?? "—")}
             <td title="${escapeHtml(s.id)}">${escapeHtml(sessionId)}</td>
-            ${cell((s.models ?? []).map((m) => m.model).filter(Boolean).join(", ") || "Unknown")}
+            ${models}`;
+          return `<tr class="${s.id === state.selectedSessionId ? "on" : ""}" data-session="${escapeHtml(s.id)}" tabindex="0">
+            ${cells}
             <td>${renderCredits(s.credits)}</td>
           </tr>`;
         })
         .join("");
-      return `<tr class="group-head"><th scope="rowgroup" colspan="8">${escapeHtml(name)} · ${list.length} · ${sumLabel}</th></tr>${body}`;
+      return `<tr class="group-head"><th scope="rowgroup" colspan="${columns.length}">${escapeHtml(name)} · ${list.length} · ${sumLabel}</th></tr>${body}`;
     })
     .join("");
 
+  const empty = isOther() && !sessionsList().length
+    ? "No other local Copilot sessions recorded."
+    : "No sessions for these filters.";
   main.innerHTML = `${warnings}<table class="ledger">
-    <thead><tr><th scope="col">Project</th><th scope="col">Task</th><th scope="col">Phase</th>
-      <th scope="col">Subtask</th><th scope="col">Recorded status</th><th scope="col">Session</th>
-      <th scope="col">Model</th><th scope="col">AI credits</th></tr></thead>
-    <tbody>${blocks || '<tr class="ledger-empty"><td colspan="8">No sessions for these filters.</td></tr>'}</tbody>
+    <thead><tr>${columns.map((name) => `<th scope="col">${name}</th>`).join("")}</tr></thead>
+    <tbody>${blocks || `<tr class="ledger-empty"><td colspan="${columns.length}">${empty}</td></tr>`}</tbody>
   </table>`;
   main.querySelectorAll("[data-session]").forEach((row) => {
     const select = (keyboard = false) => {
@@ -279,11 +364,6 @@ function renderDetail() {
     .map((item) => `<li>${escapeHtml(item)}</li>`).join("");
   const number = (metric) => metric?.value == null ? "—"
     : `${metric.partial ? "≥ " : ""}${Number(metric.value).toLocaleString()}`;
-  const when = (value) => {
-    if (!value) return "—";
-    const date = new Date(value);
-    return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleString();
-  };
   const cardKey = chatCardFor(session);
   const chatEnabled = window.__SHELL_FEATURES__?.chat === true;
   const chatBtn =
@@ -300,10 +380,10 @@ function renderDetail() {
     </div>
     ${chatBtn ? `<div class="ledger-detail-actions">${chatBtn}</div>` : ""}
     <dl class="detail-grid">
-      <dt>Task</dt><dd>${escapeHtml(label(session, "task"))}</dd>
+      ${isOther() ? "" : `<dt>Task</dt><dd>${escapeHtml(label(session, "task"))}</dd>
       <dt>Project</dt><dd>${escapeHtml(label(session, "project"))}</dd>
       <dt>Phase</dt><dd>${escapeHtml(label(session, "phase"))}</dd>
-      <dt>Subtask</dt><dd>${escapeHtml(label(session, "subtask"))}</dd>
+      <dt>Subtask</dt><dd>${escapeHtml(label(session, "subtask"))}</dd>`}
       <dt>Repository</dt><dd>${escapeHtml(session.repository || "Unknown")}</dd>
       <dt>Calls</dt><dd>${escapeHtml(session.calls == null ? "—" : Number(session.calls).toLocaleString())}</dd>
       <dt>AI credits</dt><dd>${renderCredits(session.credits)}</dd>
@@ -315,8 +395,8 @@ function renderDetail() {
     </dl>
     <h3>Models</h3>
     <ul>${models || "<li>—</li>"}</ul>
-    <h3>Associations</h3>
-    <ul>${assoc || "<li>—</li>"}</ul>
+    ${isOther() ? "" : `<h3>Associations</h3>
+    <ul>${assoc || "<li>—</li>"}</ul>`}
   `;
 }
 
@@ -348,26 +428,46 @@ function render() {
 
 async function loadSessions() {
   if (window.__SHELL_FEATURES__ && !window.__SHELL_FEATURES__.sessions) return;
+  const request = ++state.requestId;
+  const scope = state.scope;
   state.loading = true;
   state.error = null;
   render();
+  let payload = null;
+  let error = null;
   try {
-    const res = await fetch("/api/sessions", { cache: "no-store" });
+    const res = await fetch(scope === "tracked" ? "/api/sessions" : `/api/sessions?scope=${scope}`, {
+      cache: "no-store",
+    });
     const data = await res.json();
     if (!res.ok) {
       throw new Error(data?.error?.message || res.statusText || "Sessions unavailable");
     }
-    if (!Array.isArray(data?.sessions) || (data.warnings != null && !Array.isArray(data.warnings))) {
+    if (!Array.isArray(data?.sessions) || (data.warnings != null && !Array.isArray(data.warnings))
+        || (data.scope != null && data.scope !== scope)) {
       throw new Error("Invalid sessions response");
     }
-    state.payload = data;
+    payload = data;
   } catch (err) {
-    state.error = err.message || String(err);
-    state.payload = null;
-  } finally {
-    state.loading = false;
-    render();
+    error = err.message || String(err);
   }
+  // A newer request (e.g. a tab switch) owns the view; drop this late response.
+  if (request !== state.requestId) return;
+  state.payload = payload;
+  state.error = error;
+  if (Array.isArray(payload?.scopes)) state.scopes = payload.scopes;
+  state.loading = false;
+  render();
+}
+
+function switchScope(next, { focus = false } = {}) {
+  if (next === state.scope || !SCOPE_LABELS[next]) return;
+  savedFilters[state.scope] = Object.fromEntries(FILTER_KEYS.map((key) => [key, state[key]]));
+  Object.assign(state, savedFilters[next] ?? filterDefaults(next));
+  state.scope = next;
+  state.payload = null;
+  void loadSessions();
+  if (focus) document.querySelector(`#toolbar [data-scope="${next}"]`)?.focus();
 }
 
 function bind() {
@@ -389,6 +489,11 @@ function bind() {
     }
   });
   root.addEventListener("click", (event) => {
+    const scopeTab = event.target.closest("[data-scope]");
+    if (scopeTab) {
+      switchScope(scopeTab.dataset.scope, { focus: true });
+      return;
+    }
     if (event.target.closest("[data-session-close]")) {
       clearSelection();
       return;
@@ -422,6 +527,16 @@ function bind() {
     if (event.target.closest("[data-sessions-retry]")) loadSessions();
   });
   root.addEventListener("keydown", (event) => {
+    const tab = event.target.closest?.("[data-scope]");
+    if (tab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const scopes = Object.keys(SCOPE_LABELS);
+      const index = scopes.indexOf(tab.dataset.scope);
+      const next = event.key === "Home" ? 0 : event.key === "End" ? scopes.length - 1
+        : (index + (event.key === "ArrowRight" ? 1 : -1) + scopes.length) % scopes.length;
+      switchScope(scopes[next], { focus: true });
+      return;
+    }
     if (event.key !== "Escape") return;
     if (event.target.closest("input, select, textarea, [contenteditable]")) return;
     if (!state.selectedSessionId) return;
@@ -441,6 +556,14 @@ function maybeInit() {
   if (!features.sessions) return;
   bind();
   loadSessions();
+  const view = document.getElementById("run-sessions");
+  if (view) {
+    // Every new visit to Sessions starts on the tracked group.
+    new MutationObserver(() => {
+      if (!view.hidden || state.scope === "tracked") return;
+      switchScope("tracked");
+    }).observe(view, { attributes: true, attributeFilter: ["hidden"] });
+  }
 }
 
 maybeInit();
