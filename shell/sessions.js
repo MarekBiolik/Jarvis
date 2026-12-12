@@ -31,6 +31,8 @@ const state = {
   payload: null,
   error: null,
   loading: false,
+  collecting: false,
+  collectError: null,
 };
 
 function escapeHtml(value) {
@@ -251,6 +253,15 @@ function renderTable(rows) {
         <ul>${state.payload.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>
        </details>`
     : "";
+  const archived = Object.hasOwn(state.payload ?? {}, "collectedAt");
+  const collectedAt = state.payload?.collectedAt ? new Date(state.payload.collectedAt) : null;
+  const freshness = collectedAt && !Number.isNaN(collectedAt.valueOf())
+    ? `Last collected: ${escapeHtml(collectedAt.toLocaleString())}` : "Not collected yet";
+  const collection = archived ? `<div class="ledger-detail-actions">
+      <span>${freshness}</span>
+      <button type="button" data-analytics-collect ${state.collecting ? "disabled" : ""}>${state.collecting ? "Collecting…" : "Collect now"}</button>
+      ${state.collectError ? `<span role="alert">${escapeHtml(state.collectError)}</span>` : ""}
+    </div>` : "";
 
   const columns = isOther()
     ? ["Session", "Repository", "Started", "Last recorded", "Model", "AI credits"]
@@ -302,7 +313,7 @@ function renderTable(rows) {
   const empty = isOther() && !sessionsList().length
     ? "No other local Copilot sessions recorded."
     : "No sessions for these filters.";
-  main.innerHTML = `${warnings}<table class="ledger">
+  main.innerHTML = `${collection}${warnings}<table class="ledger">
     <thead><tr>${columns.map((name) => `<th scope="col">${name}</th>`).join("")}</tr></thead>
     <tbody>${blocks || `<tr class="ledger-empty"><td colspan="${columns.length}">${empty}</td></tr>`}</tbody>
   </table>`;
@@ -470,6 +481,28 @@ function switchScope(next, { focus = false } = {}) {
   if (focus) document.querySelector(`#toolbar [data-scope="${next}"]`)?.focus();
 }
 
+async function collectAnalytics() {
+  if (state.collecting) return;
+  state.collecting = true;
+  state.collectError = null;
+  renderResults();
+  try {
+    const response = await fetch("/api/analytics/collect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Board-Intent": "1" },
+      body: "{}",
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data?.error?.message || "Analytics collection failed");
+    await loadSessions();
+  } catch (error) {
+    state.collectError = error.message || String(error);
+  } finally {
+    state.collecting = false;
+    renderResults();
+  }
+}
+
 function bind() {
   const root = document.getElementById("run-sessions") || document.body;
   root.addEventListener("change", (event) => {
@@ -492,6 +525,10 @@ function bind() {
     const scopeTab = event.target.closest("[data-scope]");
     if (scopeTab) {
       switchScope(scopeTab.dataset.scope, { focus: true });
+      return;
+    }
+    if (event.target.closest("[data-analytics-collect]")) {
+      void collectAnalytics();
       return;
     }
     if (event.target.closest("[data-session-close]")) {
