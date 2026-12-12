@@ -2,6 +2,73 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createSdkChatClient } from "./sdk-chat.js";
 
+test("SDK resume submits the same session and generation while keeping readonly history", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (path, options) => {
+    requests.push({ path, options });
+    const payload = path.includes("/target")
+      ? { card: { assigned: true }, workflow: { resume: true },
+          session: { id: "sdk-session", backend: "sdk", generation: 4, state: "stopped", chat_available: false } }
+      : path.includes("/history")
+        ? { events: [{ id: "message", type: "user.message", data: { content: "Saved context" } }] }
+        : { ok: true };
+    return { ok: true, json: async () => payload };
+  };
+  try {
+    const client = createSdkChatClient();
+    await client.selectCard("task/TEST-1/default");
+    assert.equal(client.getModel().status, "readonly");
+    assert.equal(client.getModel().messages[0].text, "Saved context");
+    await client.resumeSession({ requestId: "resume-command" });
+    const resume = requests.find(({ options }) => options.method === "POST");
+    assert.equal(resume.path, "/api/chat/session/resume");
+    assert.deepEqual(JSON.parse(resume.options.body), {
+      key: "task/TEST-1/default", session: "sdk-session", generation: 4, requestId: "resume-command",
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("host offline is visible instead of unavailable legacy chat", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({
+    error: { code: "session_host_offline", message: "SDK host offline: Cannot start host" },
+  }) });
+  try {
+    const client = createSdkChatClient();
+    await client.selectCard("task/TEST-1/default");
+    assert.equal(client.getModel().status, "error");
+    assert.equal(client.getModel().error.code, "session_host_offline");
+    assert.match(client.getModel().error.message, /SDK host offline/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("legacy resume preserves the configured transport without SDK fields", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (path, options) => {
+    requests.push({ path, options });
+    return { ok: true, json: async () => ({
+      card: { assigned: true }, workflow: { resume: true },
+      session: { id: "legacy-session", backend: "legacy", chat_available: false },
+    }) };
+  };
+  try {
+    const client = createSdkChatClient({ paths: { target: "/target", resume: "/custom-legacy-resume" } });
+    await client.selectCard("card");
+    await client.resumeSession({ requestId: "resume-command" });
+    const resume = requests.find(({ options }) => options.method === "POST");
+    assert.equal(resume.path, "/custom-legacy-resume");
+    assert.deepEqual(JSON.parse(resume.options.body), { key: "card", session: "legacy-session" });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("retained chat follows host opt-in and remains read-only when required", async () => {
   const originalFetch = globalThis.fetch;
   const requests = [];

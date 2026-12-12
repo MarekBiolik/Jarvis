@@ -91,6 +91,9 @@ async function boot() {
 
   function renderQueue() {
     if (!queueBody) return;
+    const focused = queueBody.contains(document.activeElement)
+      ? { key: document.activeElement.dataset.cardKey, session: document.activeElement.dataset.sessionId }
+      : null;
     if (boardState.status === "error") {
       queueBody.innerHTML = `<p class="sub">Queue unavailable: ${escapeHtml(boardState.error?.message || "Board source failed")}</p>`;
       return;
@@ -105,12 +108,32 @@ async function boot() {
       return;
     }
     const byAgent = new Map();
+    const attention = new Map();
     for (const card of cards) {
+      for (const session of card.recoveryAttention ?? []) {
+        const owner = card.chatUrl || card.key;
+        const id = `${owner}\u0000${session.id}`;
+        if (!attention.has(id)) attention.set(id, { card, session });
+      }
+      if (card.recoveryAttention?.length) continue;
       const state = normalizeAgentState(card.activity?.state);
       if (!byAgent.has(state)) byAgent.set(state, []);
       byAgent.get(state).push(card);
     }
-    queueBody.innerHTML = [...byAgent.entries()]
+    const attentionRows = [...attention.values()].map(({ card, session }) => {
+      const label = card.subtask && card.subtask !== "default" ? `${card.task}: ${card.subtask}` : card.task;
+      const path = sameOriginChatPath(card.chatUrl);
+      const owner = path ? new URL(path, location.origin).searchParams.get("key") : card.key;
+      const on = owner === selectedCardKey ? "on" : "";
+      return `<div class="task-row needs-attention ${on}">
+        <button type="button" class="task-pick ${on}" data-card-key="${escapeHtml(card.key)}"
+          data-chat-url="${escapeHtml(card.chatUrl || "")}" data-session-id="${escapeHtml(session.id)}">
+          ⚠︎ ${escapeHtml(label)} · ${escapeHtml(session.id.slice(0, 8))}
+          <span>${escapeHtml(session.reason)}</span>
+        </button>
+      </div>`;
+    }).join("");
+    queueBody.innerHTML = (attentionRows ? `<h3 class="attention-heading">NEEDS ATTENTION</h3>${attentionRows}` : "") + [...byAgent.entries()]
       .map(([state, group]) => {
         const stateTint = AGENT_STATE_TINT[state] ?? "";
         const statePaint = stateTint ? ` style="color:${stateTint}"` : "";
@@ -134,6 +157,10 @@ async function boot() {
         return `<h3${statePaint}>${escapeHtml(AGENT_STATE_LABEL[state] ?? String(state).toUpperCase())}</h3>${rows}`;
       })
       .join("");
+    if (focused?.key) {
+      [...queueBody.querySelectorAll("[data-card-key]")].find((item) =>
+        item.dataset.cardKey === focused.key && item.dataset.sessionId === focused.session)?.focus();
+    }
   }
 
   function pickDefaultCard() {
@@ -487,7 +514,11 @@ async function boot() {
   document.body.addEventListener("click", async (event) => {
     const blip = event.target.closest("[data-card-key]");
     if (blip?.dataset.cardKey) {
-      await selectCard(blip.dataset.cardKey);
+      await selectCard(blip.dataset.cardKey, {
+        chatUrl: blip.dataset.chatUrl || null,
+        sessionId: blip.dataset.sessionId || null,
+        openChat: Boolean(blip.dataset.sessionId),
+      });
     }
   });
 

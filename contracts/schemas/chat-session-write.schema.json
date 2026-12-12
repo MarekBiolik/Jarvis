@@ -19,6 +19,16 @@
     "session": {
       "type": "string",
       "description": "Optional prior session id on resume"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Required current host generation for SDK resume"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Idempotency key for SDK resume"
     }
   }
 }

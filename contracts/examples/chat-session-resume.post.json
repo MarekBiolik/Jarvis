@@ -1,4 +1,6 @@
 {
   "key": "board/PROJ-123/api",
-  "session": "session-a"
+  "session": "session-a",
+  "generation": 1,
+  "requestId": "resume-request-a"
 }

@@ -375,12 +375,13 @@
 
 .led-board .card-meta-head {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr auto;
   gap: 6px;
   padding: 0 2px 6px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   min-width: 0;
 }
+.led-board .card-attention { color: var(--card-gate-fail); }
 
 .led-board .card-project,
 .led-board .card-repo {

@@ -347,6 +347,10 @@ function asCard(raw) {
     prGate,
     chatUrl,
     sessionHealth,
+    recoveryAttention: Array.isArray(raw.recoveryAttention)
+      ? raw.recoveryAttention.filter((item) => typeof item?.id === "string" && typeof item?.reason === "string")
+        .map(({ id, reason }) => ({ id, reason }))
+      : [],
     activity: {
       state: raw.activity?.state || "idle",
       since: raw.activity?.since ?? raw.updatedAt ?? null,

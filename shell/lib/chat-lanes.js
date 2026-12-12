@@ -1,5 +1,5 @@
 import { escapeHtml, renderMarkdown } from "./chat-markdown.js";
-import { otherHostSessions } from "./chat-ui.js";
+import { otherHostSessions, recoveryReason } from "./chat-ui.js";
 
 function who(role) {
   if (role === "user") return "You";
@@ -64,19 +64,25 @@ function wideToggleHtml(wide) {
 
 function sessionHistory(model, { menuOpen = false } = {}) {
   const others = otherHostSessions(model.hostSessions, model.session?.id);
+  const current = (model.hostSessions ?? []).find((session) => session?.id === model.session?.id);
+  if (current && recoveryReason(current)) others.unshift(current.id);
   if (!others.length) return "";
   const open = menuOpen ? " open" : "";
   const expanded = menuOpen ? "true" : "false";
+  const reasons = new Map((model.hostSessions ?? []).map((session) => [session?.id, recoveryReason(session)]));
+  const flagged = others.some((id) => reasons.get(id));
   const items = others
     .map(
-      (sid) =>
-        `<button type="button" role="menuitem" data-chat-session="${escapeHtml(sid)}">${escapeHtml(sid)}</button>`,
+      (sid) => {
+        const reason = reasons.get(sid);
+        return `<button type="button" role="menuitem" data-chat-session="${escapeHtml(sid)}"${reason ? ' class="needs-attention"' : ""}>${reason ? "⚠︎ " : ""}${escapeHtml(sid)}${reason ? ` — ${escapeHtml(reason)}` : ""}</button>`;
+      },
     )
     .join("");
-  return `<div class="msg-history${open}" id="chat-history">
+  return `<div class="msg-history${open}${flagged ? " needs-attention" : ""}" id="chat-history">
     <button type="button" class="msg-history-toggle" data-chat-history-toggle
       aria-expanded="${expanded}" aria-haspopup="menu"
-      title="Earlier sessions" aria-label="Earlier sessions (${others.length})">
+      title="${flagged ? "Earlier sessions need attention" : "Earlier sessions"}" aria-label="Earlier sessions (${others.length})${flagged ? ", attention required" : ""}">
       ${HISTORY_ICON}
       <span class="msg-history-badge">${others.length}</span>
     </button>

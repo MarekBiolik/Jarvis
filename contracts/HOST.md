@@ -89,6 +89,8 @@ Board-level actions may set optional `column` to a Watch id (`analysis` \| `revi
 
 Optional card fields (additive): `prState`, `prGate` (`kind` `ready`\|`merge`, `status` `pass`\|`fail`\|`unknown`, optional `reasons`/`checkedAt`/`stale`), `chatUrl` (same-origin path only), `sessionHealth` (`offline`\|`unknown`). The shell does not derive PR gate verdicts from phase, provider names, or PR URL. When built-in chat is enabled, a same-origin `/chat?key=…` handoff opens that key in the shell. Otherwise a valid `chatUrl` is opened as provided; built-in chat is used as a fallback only when enabled.
 
+`recoveryAttention` optionally lists `{id, reason}` for conversations requiring review. Hosts should exclude ordinary live waiting sessions and preserve unresolved questions and uncertain delivery. `chatUrl` identifies the owning card when several cards share a conversation.
+
 ## Integrated chat
 
 The host declares `workflow.create` and `workflow.resume` in the chat target
@@ -98,6 +100,11 @@ For legacy sessions the optional `paths.legacyWs` path supplies live events;
 legacy history is limited to the bridge's recent events. The optional
 `paths.recovery` path accepts recovery answers for the current host question.
 Chat create, resume and recovery POSTs use `chatWriteIntent` when supplied.
+SDK resume sends `{key, session, generation, requestId}` to `paths.resume` and
+reopens the same saved conversation. Legacy resume uses optional `paths.legacyResume`
+(falling back to `paths.resume` when omitted).
+An unavailable SDK host should return `503` with the shared error envelope and
+code `session_host_offline`, not relabel a registered SDK session as legacy.
 Opening a card never creates or resumes a session automatically.
 
 ## Sessions, Settings, Orbit

@@ -435,6 +435,8 @@ export function renderChat(model) {
     `<p class="chat-empty">${
       model.status === "no_session"
         ? "This card has no chat session yet."
+        : model.error?.code === "session_host_offline"
+        ? "SDK host offline. Reconnect to load the saved conversation."
         : "Message the session or wait for a tick artifact."
     }</p>`;
 

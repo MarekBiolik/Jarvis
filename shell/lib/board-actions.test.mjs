@@ -66,6 +66,7 @@ test("normalizeBoardPayload keeps notices, boardActions, prGate, chatUrl", () =>
         },
         chatUrl: "/chat?key=board%2FPROJ-123%2Fapi",
         sessionHealth: "unknown",
+        recoveryAttention: [{ id: "session-1", reason: "Question needs review" }],
         actions: [{ id: "pause", kind: "toggle", state: true, label: "Pause" }],
       },
     ],
@@ -128,6 +129,7 @@ test("normalizeBoardPayload keeps notices, boardActions, prGate, chatUrl", () =>
   assert.equal(card.prGate.status, "pass");
   assert.equal(card.chatUrl, "/chat?key=board%2FPROJ-123%2Fapi");
   assert.equal(card.sessionHealth, "unknown");
+  assert.deepEqual(card.recoveryAttention, [{ id: "session-1", reason: "Question needs review" }]);
 });
 
 test("stale prGate pass is normalized away from looking current", () => {

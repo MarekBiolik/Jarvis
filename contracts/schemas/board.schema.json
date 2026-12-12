@@ -242,6 +242,19 @@
           "enum": ["offline", "unknown"],
           "description": "Optional host hint. Do not invent offline from missing fields."
         },
+        "recoveryAttention": {
+          "type": "array",
+          "description": "Recorded conversations requiring review, not ordinary live waiting.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "reason"],
+            "properties": {
+              "id": { "type": "string" },
+              "reason": { "type": "string" }
+            }
+          }
+        },
         "activity": { "$ref": "#/$defs/activity" },
         "hold": { "type": ["object", "null"] },
         "sessions": {
