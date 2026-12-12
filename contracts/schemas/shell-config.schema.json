@@ -85,6 +85,7 @@
         "resume": { "type": "string", "default": "/api/chat/session/resume" },
         "ws": { "type": "string", "default": "/api/chat/session-ws" },
         "legacyWs": { "type": "string", "default": "/api/chat/ws" },
+        "legacyResume": { "type": "string", "description": "Separate legacy resume route; defaults to resume when omitted" },
         "recovery": { "type": "string", "default": "/api/chat/recovery-answer" }
       }
     }

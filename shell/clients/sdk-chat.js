@@ -22,6 +22,7 @@ export function createSdkChatClient({
     history: "/api/chat/history",
     create: "/api/chat/session/create",
     resume: "/api/chat/session/resume",
+    legacyResume: "/api/agent/resume",
     ws: "/api/chat/session-ws",
     legacyWs: "/api/chat/ws",
     recovery: "/api/chat/recovery-answer",
@@ -848,7 +849,7 @@ export function createSdkChatClient({
       await loadTargetAndHistory(gate.bump());
       return { ok: true };
     },
-    async resumeSession() {
+    async resumeSession({ requestId = globalThis.crypto.randomUUID() } = {}) {
       if (!model.capabilities?.resumeSession || cardPreview) {
         return {
           ok: false,
@@ -856,9 +857,11 @@ export function createSdkChatClient({
         };
       }
       const token = gate.current();
-      await apiJson(paths.resume, {
+      const sdk = isSdkSession(model.session);
+      await apiJson(sdk ? paths.resume : (paths.legacyResume ?? paths.resume), {
         method: "POST",
-        body: { key: cardKey, session: model.session?.id ?? null },
+        body: { key: cardKey, session: model.session?.id ?? null,
+          ...(sdk ? { generation: model.session.generation, requestId } : {}) },
         writeIntent,
       });
       if (!gate.isCurrent(token)) return { ok: true };

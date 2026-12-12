@@ -198,6 +198,7 @@ function cardToAgent(card, { readOnly = false, stale = false, previewInMine = fa
     prGate: card.prGate,
     chatUrl: card.chatUrl,
     sessionHealth: card.sessionHealth,
+    recoveryAttention: card.recoveryAttention,
     reason: waitingReason(card),
     actions,
     toggle,
@@ -684,6 +685,12 @@ function syncCardChrome(rec) {
   const a = rec.agent;
   if (rec.projectEl) rec.projectEl.textContent = a.project || "—";
   if (rec.repoEl) rec.repoEl.textContent = a.repo || "—";
+  if (rec.attentionEl) {
+    const reasons = (a.recoveryAttention ?? []).map((item) => item.reason);
+    rec.attentionEl.hidden = !reasons.length;
+    rec.attentionEl.title = reasons.join("\n");
+    rec.attentionEl.setAttribute("aria-label", `Conversation needs attention: ${reasons.join("; ")}`);
+  }
   if (rec.subtaskEl) {
     const label = a.subtask || a.task;
     rec.subtaskEl.textContent = label;
@@ -872,6 +879,7 @@ function ensureCard(agent) {
     <header class="card-meta-head">
       <span class="card-project"></span>
       <span class="card-repo"></span>
+      <span class="card-attention" role="img" hidden>⚠︎</span>
     </header>
     <a class="card-subtask"></a>
     <p class="card-unverified" hidden></p>
@@ -973,6 +981,7 @@ function ensureCard(agent) {
     statusCanvas: el.querySelector(".agent-status"),
     projectEl: el.querySelector(".card-project"),
     repoEl: el.querySelector(".card-repo"),
+    attentionEl: el.querySelector(".card-attention"),
     subtaskEl: el.querySelector(".card-subtask"),
     unverifiedEl: el.querySelector(".card-unverified"),
     reasonEl: el.querySelector(".card-reason"),
@@ -1277,6 +1286,7 @@ export function updateBoard(state, selected, opts = {}) {
         a.state,
         a.reason,
         a.sessionHealth,
+        a.recoveryAttention,
         a.kind,
         a.switchOn,
         a.project,

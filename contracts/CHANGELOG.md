@@ -11,6 +11,11 @@
 - Orbit skills may include optional `usageCount` and `lastUsedAt`. When
   `stats.usage.source` is `copilot`, absent dates mean not observed (not never
   used); hosts may expose `stats.usageErrors` string arrays.
+- SDK resume writes optionally carry `generation` and `requestId`; hosts use them
+  for fencing and idempotency. Optional `paths.legacyResume` separates legacy resume
+  from SDK resume. `session_host_offline` errors retain the saved conversation identity.
+- Optional card `recoveryAttention` `[{id, reason}]` lists conversations requiring
+  review (not ordinary live waiting).
 - Optional `chatWriteIntent`, `paths.legacyWs`, and `paths.recovery` support hosts
   with separate chat write guards, legacy live sessions and recovery questions.
 - Optional `features.previewInMine` puts retained and unverified cards in Mine

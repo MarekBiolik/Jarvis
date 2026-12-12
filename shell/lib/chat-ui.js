@@ -46,3 +46,16 @@ export function otherHostSessions(hostSessions, activeId) {
     .map((s) => (typeof s === "string" ? s : s?.id))
     .filter((id) => id && id !== active);
 }
+
+export function recoveryReason(session) {
+  if (!session || typeof session !== "object") return null;
+  const attention = session.attention;
+  if (attention?.kind === "error") return "Session error requires review";
+  if (session.state === "interrupted" || session.state === "stopped") {
+    if (attention?.kind === "waiting") return "Interrupted session has an unanswered question";
+    if (Object.values(session.commands ?? {}).some((command) =>
+      command?.state !== "accepted" && !command?.reconciledBy)) return "Prompt delivery outcome is unknown";
+    if (session.state === "interrupted") return "Interrupted session process state is unverified";
+  }
+  return null;
+}

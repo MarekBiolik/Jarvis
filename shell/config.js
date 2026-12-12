@@ -13,6 +13,7 @@ export const DEFAULT_PATHS = {
   resume: "/api/chat/session/resume",
   ws: "/api/chat/session-ws",
   legacyWs: "/api/chat/ws",
+  legacyResume: "/api/agent/resume",
   recovery: "/api/chat/recovery-answer",
 };
 
@@ -106,6 +107,7 @@ export function createClients(config) {
       resume: config.paths.resume,
       ws: config.paths.ws,
       legacyWs: config.paths.legacyWs,
+      legacyResume: config.paths.legacyResume,
       recovery: config.paths.recovery,
     },
     writeIntent: config.chatWriteIntent ?? config.writeIntent,
