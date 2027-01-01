@@ -1,6 +1,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { acceptWebSocket } from "./ws-lite.mjs";
 import { buildOrbitPayload } from "../tools/orbit/orbit-scan.mjs";
@@ -57,12 +58,14 @@ export function applyWritableDemo(state) {
   state.shellConfig.readOnly = false;
   state.shellConfig.allowSettingsWrite = true;
   state.shellConfig.features.automation = true;
+  state.shellConfig.features.automationScanStart = true;
   state.shellConfig.features.previewInMine = true;
   state.automation = {
     dispatch: { available: true, paused: true, dailyCap: 10, dailyCount: 2, error: null },
     intake: { available: true, paused: true, error: null },
     pr: { available: true, paused: true, error: null },
   };
+  state.automationScans = new Map();
   state.previewTokens = new Map();
   state.notices = [
     {
@@ -1209,6 +1212,15 @@ export function createDemoServer(
       }
 
       if (req.method === "GET" && url.pathname === "/api/automation" && state.automation) {
+        if (url.searchParams.has("scan")) {
+          const requested = state.automationScans?.get(url.searchParams.get("scan"));
+          if (requested == null || Date.now() - requested >= 300000) {
+            send(res, 404, { error: { code: "not_found", message: "Manual scan start is no longer available." } });
+          } else {
+            send(res, 200, { state: Date.now() - requested >= 750 ? "started" : "queued" });
+          }
+          return;
+        }
         send(res, 200, state.automation);
         return;
       }
@@ -1234,6 +1246,16 @@ export function createDemoServer(
             return;
           }
           service.lastManualRunAt = now();
+          if (body.trackStart === true) {
+            const scanId = randomUUID();
+            if (!state.automationScans) state.automationScans = new Map();
+            if (state.automationScans.size >= 256) {
+              state.automationScans.delete(state.automationScans.keys().next().value);
+            }
+            state.automationScans.set(scanId, Date.now());
+            send(res, 202, { ok: true, scanId });
+            return;
+          }
           send(res, 200, { ok: true, queued: true });
           return;
         } else if (["dispatch", "intake", "pr"].includes(body.operation) && typeof body.enabled === "boolean") {

@@ -4,7 +4,7 @@
  */
 export async function apiJson(
   pathname,
-  { method = "GET", body, writeIntent } = {},
+  { method = "GET", body, writeIntent, signal } = {},
 ) {
   const headers = {};
   if (body) headers["content-type"] = "application/json";
@@ -14,6 +14,7 @@ export async function apiJson(
   }
   const res = await fetch(pathname, {
     method,
+    signal,
     headers: Object.keys(headers).length ? headers : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });

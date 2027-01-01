@@ -58,6 +58,7 @@
         "settings": { "type": "boolean", "default": false },
         "orbit": { "type": "boolean", "default": false },
         "automation": { "type": "boolean", "default": false },
+        "automationScanStart": { "type": "boolean", "default": false },
         "previewInMine": { "type": "boolean", "default": false }
       }
     },
