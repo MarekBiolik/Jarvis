@@ -4,6 +4,12 @@
 
 - Board card `prGate.kind` may be `checks` in addition to `ready` and `merge`.
   A passing checks gate is labeled `PR checks passed`.
+- Optional board `reconciliation` `{items, recent, tasks?, error?}` lists
+  task-level reconciliation conversations. The shell shows `items`
+  (`running` | `decision` | `data` | `error`) in a strip under the Mine heading
+  and `recent` (finished, `outcome` `in-sync` | `applied`) in the Mine
+  "Reconciliation" menu. A host board action with id `reconcile` and a `task` field
+  starts a check; items open their conversation through `chatUrl`.
 - Optional Sessions `scope` / `scopes` (`tracked` | `other`) support a second
   read-only ledger group for local sessions without a Jarvis or Brain link.
   Unknown scopes return `400`. Hosts without `scopes` keep a single list.

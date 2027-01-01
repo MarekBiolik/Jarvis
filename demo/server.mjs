@@ -165,7 +165,55 @@ export function applyWritableDemo(state) {
         { name: "prompt", label: "Extra prompt", type: "textarea" },
       ],
     },
+    {
+      id: "reconcile",
+      label: "Check consistency",
+      kind: "button",
+      fields: [{ name: "task", label: "Task", type: "text", required: true }],
+    },
   ];
+  state.reconciliation = {
+    items: [
+      {
+        task: "PROJ-123",
+        key: reconcileKey("PROJ-123"),
+        state: "decision",
+        question: true,
+        reason: "Review the reconciliation results.",
+        chatUrl: reconcileChatUrl("PROJ-123"),
+        trigger: "manual",
+        startedAt: Date.now(),
+      },
+      {
+        task: "PROJ-200",
+        key: reconcileKey("PROJ-200"),
+        state: "data",
+        question: false,
+        reason: "Waiting for tracker data.",
+        chatUrl: reconcileChatUrl("PROJ-200"),
+        trigger: "manual",
+        startedAt: Date.now(),
+      },
+    ],
+    recent: [
+      {
+        task: "PROJ-500",
+        key: reconcileKey("PROJ-500"),
+        state: null,
+        outcome: "in-sync",
+        reason: "Board matches Jira and PRs.",
+        chatUrl: reconcileChatUrl("PROJ-500"),
+        finishedAt: Date.now() - 60000,
+      },
+    ],
+    tasks: ["PROJ-123", "PROJ-200", "PROJ-400", "PROJ-500"],
+  };
+  state.reconciliationTimers = new Map();
+  for (const item of [...state.reconciliation.items, ...state.reconciliation.recent]) {
+    seedReconcileSession(state, item, {
+      question: item.state === "decision" && item.question === true,
+    });
+  }
   const api = state.cards.find((c) => c.key === "board/PROJ-123/api");
   if (api) {
     api.assigned = true;
@@ -278,6 +326,116 @@ function sdkEvent(id, type, data, agentId) {
   return ev;
 }
 
+function reconcileKey(task) {
+  return `reconcile/${task}/task`;
+}
+
+function reconcileChatUrl(task) {
+  return `/chat?key=${encodeURIComponent(reconcileKey(task))}`;
+}
+
+function findReconcileItem(state, key) {
+  const recon = state.reconciliation;
+  if (!recon || !key) return null;
+  return (
+    [...(recon.items ?? []), ...(recon.recent ?? [])].find((item) => item.key === key) ??
+    null
+  );
+}
+
+function seedReconcileSession(state, item, { question = false } = {}) {
+  const sessionId =
+    item.session || `session-${String(item.key).replace(/[^\w.-]+/g, "-")}`;
+  item.session = sessionId;
+  state.sessions[item.key] = {
+    id: sessionId,
+    state: question ? "waiting" : "idle",
+    readOnly: false,
+    backend: "sdk",
+    chat_available: true,
+    generation: 1,
+    hostSessions: [{ id: sessionId }],
+    older: [],
+    events: [
+      sdkEvent(`${sessionId}-1`, "assistant.message", {
+        content: item.reason || `Reconciliation conversation for ${item.task}.`,
+      }),
+    ],
+    snapshot: {
+      busy: false,
+      permissions: [],
+      userInput: question
+        ? [
+            {
+              requestId: `${sessionId}-q`,
+              request: {
+                question: item.reason || "Review the reconciliation results.",
+                choices: ["Apply", "Leave unchanged"],
+                allowFreeform: true,
+              },
+            },
+          ]
+        : [],
+      elicitation: [],
+      plans: [],
+      plan: null,
+    },
+    create: false,
+    resume: false,
+  };
+}
+
+function startReconcileCheck(state, task) {
+  const recon = state.reconciliation;
+  recon.items = (recon.items ?? []).filter((item) => item.task !== task);
+  recon.recent = (recon.recent ?? []).filter((item) => item.task !== task);
+  const item = {
+    task,
+    key: reconcileKey(task),
+    state: "running",
+    reason: "Checking consistency",
+    chatUrl: reconcileChatUrl(task),
+    trigger: "manual",
+    startedAt: Date.now(),
+    question: false,
+  };
+  recon.items.push(item);
+  seedReconcileSession(state, item);
+  const timers = state.reconciliationTimers ?? (state.reconciliationTimers = new Map());
+  const previous = timers.get(task);
+  if (previous) clearTimeout(previous);
+  timers.set(
+    task,
+    setTimeout(() => {
+      timers.delete(task);
+      recon.items = (recon.items ?? []).filter((entry) => entry.task !== task);
+      const finished = {
+        ...item,
+        state: null,
+        outcome: "applied",
+        reason: "Applied reconciliation results.",
+        finishedAt: Date.now(),
+        question: false,
+      };
+      recon.recent = [finished, ...(recon.recent ?? [])];
+      seedReconcileSession(state, finished);
+    }, 750),
+  );
+}
+
+function reconcileChatCard(item) {
+  return {
+    key: item.key,
+    task: item.task,
+    title: `Reconciliation ${item.task}`,
+    phase: "implement",
+    assigned: true,
+    retained: false,
+    project: "proj-a",
+    repository: "repo-a",
+  };
+}
+
 export function createState() {
   const older = Array.from({ length: 8 }, (_, i) =>
     sdkEvent(
@@ -343,6 +501,8 @@ export function createState() {
     previewTokens: new Map(),
     notices: [],
     boardActions: [],
+    reconciliation: null,
+    reconciliationTimers: new Map(),
     shellConfig: {
       contractVersion: 1,
       readOnly: true,
@@ -1016,6 +1176,7 @@ function boardPayload(state) {
     generatedAt: now(),
     notices: state.notices ?? [],
     boardActions: state.boardActions ?? [],
+    ...(state.reconciliation ? { reconciliation: state.reconciliation } : {}),
   };
 }
 
@@ -1735,6 +1896,33 @@ export function createDemoServer(
           });
           return;
         }
+        if (actionId === "reconcile") {
+          const task = String(body.task || "").trim().toUpperCase();
+          const allowed = state.reconciliation?.tasks ?? [];
+          if (!task) {
+            send(res, 422, {
+              error: {
+                code: "validation_failed",
+                message: "Invalid board action fields",
+                fields: { task: "Task is required" },
+              },
+            });
+            return;
+          }
+          if (allowed.length && !allowed.includes(task)) {
+            send(res, 422, {
+              error: {
+                code: "validation_failed",
+                message: "Invalid board action fields",
+                fields: { task: `Unknown task ${task}` },
+              },
+            });
+            return;
+          }
+          startReconcileCheck(state, task);
+          send(res, 200, { ok: true, queued: true });
+          return;
+        }
         if (actionId === "add-analysis" || actionId === "add-review") {
           const phase = actionId === "add-review" ? "review" : "analysis";
           const kind = String(body.kind || "").trim();
@@ -1822,12 +2010,13 @@ export function createDemoServer(
       if (req.method === "GET" && url.pathname === "/api/chat/target") {
         const key = url.searchParams.get("key");
         const card = state.cards.find((c) => c.key === key);
+        const reconItem = findReconcileItem(state, key);
         const session = state.sessions[key];
-        if (!card) {
+        if (!card && !reconItem) {
           send(res, 404, { error: { code: "unknown_card", message: "Unknown card" } });
           return;
         }
-        send(res, 200, targetPayload(card, session));
+        send(res, 200, targetPayload(card || reconcileChatCard(reconItem), session));
         return;
       }
 

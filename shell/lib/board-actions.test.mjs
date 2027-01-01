@@ -288,3 +288,28 @@ test("canAutoSubmitBoardAction skips dialog only when required fields are filled
     },
   );
 });
+
+test("normalizeBoardPayload keeps safe reconciliation items split by state", () => {
+  const { payload } = normalizeBoardPayload({
+    columns: [{ id: "open" }],
+    cards: [],
+    reconciliation: {
+      items: [
+        { task: "DEMO-4", key: "reconcile/DEMO-4/task", state: "decision", question: true, reason: "Pick routes", chatUrl: "/chat?key=reconcile%2FDEMO-4%2Ftask" },
+        { task: "DEMO-3", key: "reconcile/DEMO-3/task", state: null, outcome: "applied" },
+        { task: "DEMO-2", key: "reconcile/DEMO-2/task", state: "error", chatUrl: "https://evil.example/chat" },
+        { task: "", key: "reconcile/x/task", state: "running" },
+      ],
+      recent: [{ task: "DEMO-1", key: "reconcile/DEMO-1/task", state: null, outcome: "in-sync" }],
+      tasks: ["DEMO-4"],
+    },
+  });
+  const { items, recent, tasks } = payload.reconciliation;
+  assert.deepEqual(items.map((i) => [i.task, i.state, i.chatUrl, i.question]), [
+    ["DEMO-4", "decision", "/chat?key=reconcile%2FDEMO-4%2Ftask", true],
+    ["DEMO-2", "error", null, false],
+  ]);
+  assert.deepEqual(recent.map((i) => [i.task, i.outcome]), [["DEMO-1", "in-sync"]]);
+  assert.deepEqual(tasks, ["DEMO-4"]);
+  assert.deepEqual(normalizeBoardPayload({ cards: [] }).payload.reconciliation.items, []);
+});
