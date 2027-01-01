@@ -513,14 +513,20 @@ test("Board host fixtures: gates, watch, stale, resume, chatUrl, no write on sta
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       const closedImmediately = panel.hidden && document.activeElement === gear;
       gear.click();
-      return { sameControl, closedImmediately, reads, writes };
+      play.click();
+      play.click();
+      return { sameControl, closedImmediately, reads, writes, feedback: play.dataset.scanState };
     })()`);
     assert.deepEqual(reopened, {
       sameControl: true,
       closedImmediately: true,
       reads: ["/api/settings", "/api/automation"],
-      writes: [],
+      writes: [{ operation: "pr", run: true, trackStart: true }],
+      feedback: "waiting",
     });
+    await waitFor(() => cdp.evaluate(
+      `document.querySelector('.automation-run[data-automation=pr]').dataset.scanState === 'started'`,
+    ));
     await cdp.evaluate(`(() => {
       window.restoreSettingsFetch();
       const cap = document.querySelector('#automation-settings [name=dailyCap]');

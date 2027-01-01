@@ -64,6 +64,7 @@ export async function loadShellConfig() {
     settings: raw.features?.settings === true,
     orbit: raw.features?.orbit === true,
     automation: raw.features?.automation === true,
+    automationScanStart: raw.features?.automationScanStart === true,
     previewInMine: raw.features?.previewInMine === true,
   };
   const paths = { ...DEFAULT_PATHS, ...(raw.paths ?? {}) };

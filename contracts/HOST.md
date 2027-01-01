@@ -125,6 +125,14 @@ while refreshing them without replacing local edits. Manual `run:true` stays
 immediate. This is a draft integration surface, not a replacement for host-side
 automation policy.
 
+Hosts that also advertise `features.automationScanStart` accept
+`{operation:"intake"|"pr", run:true, trackStart:true}` and return `202` with
+`{ok:true, scanId:<string>}`. `GET /api/automation?scan=<scanId>` returns
+`{state:"queued"|"started"}`. `started` means every worker requested by that
+call has entered its manual cycle, not that it has finished or found results.
+Unknown or expired IDs return `404`; a failed or partially rejected enqueue
+must not return a success receipt. Old requests and hosts stay supported.
+
 | Method | Path | Notes |
 | --- | --- | --- |
 | `GET` | `/api/sessions` | Host-owned AI credits; UI formats `null` as `—` and never invents a sum of zero. Optional additive fields: `repository`, `calls`, association `project`/`subtask`, and `cache.read`/`cache.write` `{ value, partial }` (see `schemas/sessions.schema.json`). Existing hosts may omit them; the UI shows `—` / Unknown. Do not bump contractVersion. |
@@ -157,6 +165,7 @@ collection errors in `stats.usageErrors` as an array of strings.
 | `settings` | Run settings |
 | `orbit` | Orbit map link/embed |
 | `automation` | Draft operational settings in the Run settings panel |
+| `automationScanStart` | Manual scan receipt (`202 {scanId}`) and `GET /api/automation?scan=` polling |
 
 Only enable flags your backend implements; the shell does not call disabled areas.
 

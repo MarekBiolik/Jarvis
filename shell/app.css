@@ -7,10 +7,13 @@
   --g300: #B0B0B0;
   --g100: #DCDCDC;
   --danger: #ff9999;
+  --scan-started: #83d9a2;
   --duration-fast: 150ms;
   --duration-base: 200ms;
+  --duration-spin: 900ms;
   --settings-motion-offset: 6px;
   --settings-placeholder-row: 3rem;
+  /* contrast: --scan-started on --g900 >= 3, --danger on --g900 >= 3 */
   --sans: "Roboto", Arial, sans-serif;
   --display: "Saira", "Roboto", Arial, sans-serif;
   --mono: "Roboto Mono", ui-monospace, monospace;
@@ -24,6 +27,8 @@ html[data-theme="light"] {
   --g300: #5A5A5A;
   --g100: #3C3C3C;
   --danger: #a00000;
+  --scan-started: #146338;
+  /* contrast: --scan-started on --g900 >= 3, --danger on --g900 >= 3 */
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -214,10 +219,18 @@ html[data-theme="light"] .brand-name {
       transform: translateY(calc(-1 * var(--settings-motion-offset)));
     }
   }
+  .automation-run[data-scan-state="waiting"] svg {
+    transform-origin: center;
+    animation: spin var(--duration-spin) linear infinite;
+  }
 }
 #run-settings-pop[hidden] { display: none; }
 .automation-placeholder { min-block-size: calc(4 * var(--settings-placeholder-row)); }
 .settings-sources-placeholder { min-block-size: var(--settings-placeholder-row); }
+.run-settings-pop .automation-run:active:not([aria-disabled="true"]) { background: var(--g700); }
+.run-settings-pop .automation-run[aria-disabled="true"] { cursor: default; }
+.run-settings-pop .automation-run[data-scan-state="started"] { color: var(--scan-started); }
+.run-settings-pop .automation-run[data-scan-state="failed"] { color: var(--danger); }
 .run-settings-head {
   display: flex;
   align-items: center;

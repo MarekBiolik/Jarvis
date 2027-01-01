@@ -8,6 +8,9 @@ const MANUAL_ROWS = [
 
 const ICON_POWER = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M6.5 5.5a8 8 0 1 0 11 0"/></svg>`;
 const ICON_RUN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor" stroke="none"/></svg>`;
+const ICON_WAIT = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-8-8"/></svg>`;
+const ICON_STARTED = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg>`;
+const ICON_FAILED = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>`;
 const ICON_CHEV_UP = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg>`;
 const ICON_CHEV_DOWN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg>`;
 
@@ -128,15 +131,19 @@ function applyRowUi(root, draft, readOnly) {
       label: row.label,
     });
     const run = article.querySelector(".automation-run");
-    if (run) run.disabled = readOnly || !available;
+    if (run) {
+      run.disabled = readOnly || !available;
+      run.setAttribute("aria-disabled", String(run.disabled || !!run.dataset.scanState));
+    }
   }
 }
 
-async function postAutomation(body) {
-  await apiJson("/api/automation", {
+function postAutomation(body, signal) {
+  return apiJson("/api/automation", {
     method: "POST",
     body,
     writeIntent: window.__SHELL_CONFIG__?.writeIntent,
+    signal,
   });
 }
 
@@ -235,6 +242,50 @@ export async function flushAutomationSettings() {
     return false;
   } finally {
     revision += 1;
+  }
+}
+
+async function runScan(run, row, announcement, errorMessage) {
+  if (run.dataset.scanState) return;
+  const setState = (state, icon) => {
+    run.dataset.scanState = state;
+    run.innerHTML = icon;
+    run.setAttribute("aria-busy", String(state === "waiting"));
+    run.setAttribute("aria-disabled", String(!!state || run.disabled));
+  };
+  setState("waiting", ICON_WAIT);
+  announcement.textContent = `Waiting for ${row.label} scan to start.`;
+  errorMessage.hidden = true;
+  const signal = AbortSignal.timeout(30000);
+  const tracked = window.__SHELL_FEATURES__?.automationScanStart;
+  try {
+    const response = await postAutomation(
+      { operation: row.id, run: true, ...(tracked ? { trackStart: true } : {}) }, signal);
+    if (!tracked) {
+      announcement.textContent = `${row.label} scan requested; start is not reported by this host.`;
+      return;
+    }
+    if (typeof response.scanId !== "string" || !response.scanId) throw new Error("Missing scan ID.");
+    while (true) {
+      const { state } = await apiJson(`/api/automation?scan=${encodeURIComponent(response.scanId)}`, { signal });
+      if (state === "started") break;
+      if (state !== "queued") throw new Error("Unexpected scan status.");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    setState("started", ICON_STARTED);
+    announcement.textContent = `${row.label} scan started.`;
+  } catch (error) {
+    setState("failed", ICON_FAILED);
+    announcement.textContent = `${row.label} scan start could not be confirmed.`;
+    errorMessage.textContent = signal.aborted
+      ? "Scan start timed out. Check the board before retrying."
+      : `Scan start not confirmed: ${error.message}`;
+    errorMessage.hidden = false;
+  } finally {
+    if (run.dataset.scanState !== "waiting") {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    }
+    setState("", ICON_RUN);
   }
 }
 
@@ -354,6 +405,14 @@ function render(root, state) {
     const title = document.createElement("strong");
     title.textContent = row.label;
     copy.append(title);
+    const announcement = document.createElement("span");
+    announcement.className = "visually-hidden";
+    announcement.setAttribute("role", "status");
+    const errorMessage = document.createElement("p");
+    errorMessage.className = "automation-error";
+    errorMessage.dataset.scanError = "";
+    errorMessage.hidden = true;
+    copy.append(announcement, errorMessage);
 
     const ops = document.createElement("div");
     ops.className = "automation-ops";
@@ -362,20 +421,10 @@ function render(root, state) {
     run.type = "button";
     run.className = "orbit-settings-icon automation-run";
     run.dataset.automation = row.id;
-    run.dataset.implement = "1";
     run.title = "Run once now (manual)";
     run.setAttribute("aria-label", `Run ${row.label} once now`);
     run.innerHTML = ICON_RUN;
-    run.addEventListener("click", async () => {
-      status.hidden = true;
-      status.textContent = "";
-      try {
-        await postAutomation({ operation: row.id, run: true });
-      } catch (error) {
-        status.hidden = false;
-        status.textContent = `Run failed: ${error.message}`;
-      }
-    });
+    run.addEventListener("click", () => runScan(run, row, announcement, errorMessage));
     ops.append(run, makePower(row.id, draft, readOnly, root, status));
 
     article.append(copy, ops);
