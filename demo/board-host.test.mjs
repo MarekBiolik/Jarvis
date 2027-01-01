@@ -484,6 +484,59 @@ test("Board host fixtures: gates, watch, stale, resume, chatUrl, no write on sta
     assert.equal(state.automation.dispatch.dailyCap, 25);
     assert.equal(state.automation.intake.paused, false);
 
+    // Keep controls mounted while both requests are held; Escape without edits must not write.
+    const reopened = await cdp.evaluate(`(() => {
+      const gear = document.getElementById('run-settings-gear');
+      const panel = document.getElementById('run-settings-pop');
+      const play = panel.querySelector('.automation-run[data-automation=pr]');
+      const fetch = window.fetch;
+      const reads = [];
+      const writes = [];
+      const release = [];
+      window.fetch = async (url, opts) => {
+        if (url === '/api/settings' || url === '/api/automation') {
+          if (opts?.method === 'GET') {
+            reads.push(url);
+            await new Promise(resolve => release.push(resolve));
+          } else {
+            writes.push(JSON.parse(opts.body));
+          }
+        }
+        return fetch(url, opts);
+      };
+      window.restoreSettingsFetch = () => {
+        release.splice(0).forEach(resolve => resolve());
+        window.fetch = fetch;
+      };
+      gear.click();
+      const sameControl = play === panel.querySelector('.automation-run[data-automation=pr]');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const closedImmediately = panel.hidden && document.activeElement === gear;
+      gear.click();
+      return { sameControl, closedImmediately, reads, writes };
+    })()`);
+    assert.deepEqual(reopened, {
+      sameControl: true,
+      closedImmediately: true,
+      reads: ["/api/settings", "/api/automation"],
+      writes: [],
+    });
+    await cdp.evaluate(`(() => {
+      window.restoreSettingsFetch();
+      const cap = document.querySelector('#automation-settings [name=dailyCap]');
+      cap.value = '26';
+      cap.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('h1').click();
+    })()`);
+    await waitFor(() => cdp.evaluate(`document.getElementById('run-settings-pop').hidden`));
+    assert.equal(state.automation.dispatch.dailyCap, 26);
+    assert.equal(await cdp.evaluate(`!document.querySelector('[data-run-saving]')`), true);
+    assert.equal(
+      await cdp.evaluate(`![...document.querySelectorAll('#run-settings-pop *')]
+        .some((el) => /saving/i.test(el.textContent || ''))`),
+      true,
+    );
+
     // Keyboard toggle on api pause switch.
     const toggled = await cdp.evaluate(`(() => {
       const wrap = document.querySelector('[data-card="board/PROJ-123/api"]');

@@ -119,9 +119,11 @@ manual run `{operation:"intake"|"pr", run:true}` (`dispatch` has no manual run).
 The host validates availability, origin and write intent and returns the usual
 error envelope on failure. `pr` controls the shared PR/discovery schedule.
 Read-only hosts must reject writes. The shell drafts enabled/dailyCap edits in
-the Run settings panel and POSTs them when the panel closes; manual `run:true`
-stays immediate. This is a draft integration surface, not a replacement for
-host-side automation policy.
+Run Settings and POSTs changes on in-app dismissal, including when switching
+to Orbit. A failed save retains the draft. Reopening displays cached values
+while refreshing them without replacing local edits. Manual `run:true` stays
+immediate. This is a draft integration surface, not a replacement for host-side
+automation policy.
 
 | Method | Path | Notes |
 | --- | --- | --- |
