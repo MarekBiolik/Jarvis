@@ -30,9 +30,39 @@
       "type": "array",
       "items": { "$ref": "#/$defs/boardAction" },
       "description": "Optional board-level actions (forms). POST /api/board/actions/:actionId."
+    },
+    "reconciliation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "recent"],
+      "description": "Optional task-level reconciliation conversations (Jira, Brain and PRs vs the board). `items` need attention and are shown under the Mine heading; `recent` are finished checks. `tasks` lists Jira keys accepted by the board action that starts a check.",
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/reconciliationItem" } },
+        "recent": { "type": "array", "items": { "$ref": "#/$defs/reconciliationItem" } },
+        "tasks": { "type": "array", "items": { "type": "string" } },
+        "error": { "type": "string" }
+      }
     }
   },
   "$defs": {
+    "reconciliationItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task", "key", "state", "reason"],
+      "properties": {
+        "task": { "type": "string", "description": "Jira key." },
+        "key": { "type": "string", "description": "Chat target key of the task-level conversation." },
+        "state": { "enum": ["running", "decision", "data", "error", null], "description": "null for finished checks (see outcome)." },
+        "outcome": { "enum": ["in-sync", "applied"] },
+        "reason": { "type": "string" },
+        "chatUrl": { "type": "string", "description": "Same-origin chat path." },
+        "session": { "type": ["string", "null"] },
+        "trigger": { "type": "string" },
+        "startedAt": { "type": ["number", "null"] },
+        "finishedAt": { "type": ["number", "null"] },
+        "question": { "type": "boolean" }
+      }
+    },
     "column": {
       "type": "object",
       "additionalProperties": false,

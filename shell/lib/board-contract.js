@@ -310,6 +310,39 @@ function asNotice(raw) {
   };
 }
 
+const RECONCILIATION_STATES = new Set(["running", "decision", "data", "error"]);
+
+function asReconciliationItem(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const task = String(raw.task ?? "").trim();
+  const key = String(raw.key ?? "").trim();
+  if (!task || !key) return null;
+  const state = RECONCILIATION_STATES.has(raw.state) ? raw.state : null;
+  return {
+    task,
+    key,
+    state,
+    outcome: raw.outcome === "in-sync" || raw.outcome === "applied" ? raw.outcome : null,
+    reason: raw.reason != null ? String(raw.reason) : "",
+    chatUrl: sameOriginChatPath(raw.chatUrl),
+    finishedAt: Number.isFinite(raw.finishedAt) ? raw.finishedAt : null,
+    question: raw.question === true,
+  };
+}
+
+/** Task-level reconciliation conversations; `items` need attention, `recent` are finished. */
+export function asReconciliation(raw) {
+  if (!raw || typeof raw !== "object") return { items: [], recent: [], tasks: [], error: null };
+  const list = (value) =>
+    Array.isArray(value) ? value.map(asReconciliationItem).filter(Boolean) : [];
+  return {
+    items: list(raw.items).filter((item) => item.state),
+    recent: list(raw.recent).filter((item) => !item.state),
+    tasks: Array.isArray(raw.tasks) ? raw.tasks.map(String).filter(Boolean) : [],
+    error: typeof raw.error === "string" && raw.error.trim() ? raw.error.trim() : null,
+  };
+}
+
 function asCard(raw) {
   if (!raw || typeof raw !== "object") return null;
   const key = String(raw.key ?? "").trim();
@@ -415,6 +448,7 @@ export function normalizeBoardPayload(raw, { fetchError } = {}) {
       boardActions: Array.isArray(raw.boardActions)
         ? raw.boardActions.map(asBoardAction).filter(Boolean)
         : [],
+      reconciliation: asReconciliation(raw.reconciliation),
     },
   };
 }

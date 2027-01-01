@@ -36,6 +36,8 @@ const cards = new Map(); // card.key -> record
 let agents = [];
 let notices = [];
 let boardActions = [];
+let reconciliation = { items: [], recent: [], tasks: [], error: null };
+let reconcileMenuOpen = false;
 let boardVisible = false;
 let rafId = 0;
 let selectedCardKey = null;
@@ -1039,6 +1041,177 @@ function buildColumn(col, list) {
   return colEl;
 }
 
+const RECONCILE_ACTION = "reconcile";
+const RECONCILE_STATE_LABEL = {
+  decision: "Waiting for decision",
+  data: "Waiting for data",
+  error: "Reconciliation error",
+  running: "Checking consistency",
+};
+const RECONCILE_OUTCOME_LABEL = {
+  "in-sync": "In sync",
+  applied: "Applied",
+};
+
+function reconcileAction() {
+  if (writesBlocked) return null;
+  return (
+    boardActions.find((a) => a.id === RECONCILE_ACTION && a.enabled !== false) ||
+    null
+  );
+}
+
+function openReconcileChat(item) {
+  const chatUrl = sameOriginChatPath(item.chatUrl);
+  window.dispatchEvent(
+    new CustomEvent("jarvis:select-card", {
+      detail: { cardKey: item.key, openPipeline: true, chatUrl },
+    }),
+  );
+}
+
+function reconcileButton(label, className, onClick) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = className;
+  btn.textContent = label;
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function reconcileRecheck(item) {
+  const action = reconcileAction();
+  if (!action || !(action.fields || []).length) return null;
+  const btn = reconcileButton("Check again", "board-reconcile-btn", () =>
+    emitBoardFormAction(actionWithFieldValues(action, { task: item.task }), btn, {
+      autoSubmit: true,
+    }),
+  );
+  btn.disabled = pendingActionKeys.has(actionPendingKey("board", action.id));
+  return btn;
+}
+
+function reconcileRow(item, { finished = false } = {}) {
+  const row = document.createElement(finished ? "li" : "div");
+  row.className = "board-reconcile-item";
+  const status = finished ? "done" : item.state;
+  row.dataset.status = status;
+  const task = document.createElement("span");
+  task.className = "board-reconcile-task";
+  task.textContent = item.task;
+  const badge = document.createElement("span");
+  badge.className = "board-reconcile-status";
+  badge.dataset.status = status;
+  badge.textContent = finished
+    ? RECONCILE_OUTCOME_LABEL[item.outcome] || "Finished"
+    : RECONCILE_STATE_LABEL[item.state];
+  const reason = document.createElement("span");
+  reason.className = "board-reconcile-reason";
+  reason.textContent = item.reason || "";
+  reason.title = item.reason || "";
+  const tools = document.createElement("span");
+  tools.className = "board-reconcile-tools";
+  const chatEnabled = window.__SHELL_FEATURES__?.chat !== false;
+  if (chatEnabled || item.chatUrl) {
+    const primary = !finished && item.state === "decision";
+    tools.appendChild(
+      reconcileButton(
+        primary ? "Open question" : "Open chat",
+        primary ? "board-reconcile-btn is-primary" : "board-reconcile-btn",
+        () => openReconcileChat(item),
+      ),
+    );
+  }
+  // A live question must be answered in chat; a finished turn can be replaced by a fresh check.
+  const settledDecision = item.state === "decision" && !item.question;
+  if (finished || settledDecision || item.state === "data" || item.state === "error") {
+    const recheck = reconcileRecheck(item);
+    if (recheck) tools.appendChild(recheck);
+  }
+  row.append(task, badge, reason, tools);
+  return row;
+}
+
+function buildReconcileMenu() {
+  const action = reconcileAction();
+  const { items, recent, error } = reconciliation;
+  if (!action && !items.length && !recent.length && !error) return null;
+  const menu = document.createElement("details");
+  menu.className = "board-reconcile-menu";
+  menu.open = reconcileMenuOpen;
+  menu.addEventListener("toggle", () => {
+    reconcileMenuOpen = menu.open;
+  });
+  const summary = document.createElement("summary");
+  summary.className = "board-reconcile-summary";
+  summary.textContent = "Reconciliation";
+  const waiting = items.filter((i) => i.state === "decision").length;
+  const failed = items.filter((i) => i.state === "error").length;
+  if (waiting || failed) {
+    const counter = document.createElement("span");
+    counter.className = "board-reconcile-counter";
+    counter.dataset.status = waiting ? "decision" : "error";
+    counter.textContent = String(waiting || failed);
+    counter.setAttribute(
+      "aria-label",
+      waiting ? `${waiting} waiting for decision` : `${failed} with reconciliation error`,
+    );
+    summary.appendChild(counter);
+  }
+  const pop = document.createElement("div");
+  pop.className = "board-reconcile-popover";
+  if (action) {
+    const start = reconcileButton(
+      action.label || "Check consistency",
+      "board-reconcile-btn is-primary",
+      () => {
+        menu.open = false;
+        reconcileMenuOpen = false;
+        emitBoardFormAction(action, start);
+      },
+    );
+    start.disabled = pendingActionKeys.has(actionPendingKey("board", action.id));
+    const hint = document.createElement("p");
+    hint.className = "board-reconcile-hint";
+    hint.textContent =
+      "Compares Jira, Brain, and PRs with the board. Asks before changing anything.";
+    pop.append(start, hint);
+  }
+  if (error) {
+    const err = document.createElement("p");
+    err.className = "board-reconcile-error";
+    err.setAttribute("role", "alert");
+    err.textContent = error;
+    pop.appendChild(err);
+  }
+  const heading = document.createElement("p");
+  heading.className = "board-reconcile-heading";
+  heading.textContent = "Recent checks";
+  pop.appendChild(heading);
+  if (recent.length) {
+    const list = document.createElement("ul");
+    list.className = "board-reconcile-list";
+    for (const item of recent) list.appendChild(reconcileRow(item, { finished: true }));
+    pop.appendChild(list);
+  } else {
+    const empty = document.createElement("p");
+    empty.className = "board-reconcile-empty";
+    empty.textContent = "No finished checks";
+    pop.appendChild(empty);
+  }
+  menu.append(summary, pop);
+  return menu;
+}
+
+function buildReconcileStrip() {
+  if (!reconciliation.items.length) return null;
+  const strip = document.createElement("section");
+  strip.className = "board-reconcile-strip";
+  strip.setAttribute("aria-label", "Task reconciliation");
+  for (const item of reconciliation.items) strip.appendChild(reconcileRow(item));
+  return strip;
+}
+
 function buildLane({ id, title, columns, byCol }) {
   const lane = document.createElement("section");
   lane.className = `board-lane board-lane-${id}`;
@@ -1048,6 +1221,11 @@ function buildLane({ id, title, columns, byCol }) {
   label.className = "board-lane-head";
   label.innerHTML = `<p class="board-lane-title"></p>`;
   label.querySelector(".board-lane-title").textContent = title;
+  const strip = id === "mine" ? buildReconcileStrip() : null;
+  if (id === "mine") {
+    const menu = buildReconcileMenu();
+    if (menu) label.appendChild(menu);
+  }
 
   const grid = document.createElement("div");
   grid.className = "board-lane-columns";
@@ -1057,6 +1235,7 @@ function buildLane({ id, title, columns, byCol }) {
   }
 
   lane.appendChild(label);
+  if (strip) lane.appendChild(strip);
   lane.appendChild(grid);
   return lane;
 }
@@ -1248,6 +1427,13 @@ export function updateBoard(state, selected, opts = {}) {
   boardActions = Array.isArray(state?.payload?.boardActions)
     ? state.payload.boardActions
     : [];
+  const rawReconciliation = state?.payload?.reconciliation;
+  reconciliation = {
+    items: Array.isArray(rawReconciliation?.items) ? rawReconciliation.items : [],
+    recent: Array.isArray(rawReconciliation?.recent) ? rawReconciliation.recent : [],
+    tasks: Array.isArray(rawReconciliation?.tasks) ? rawReconciliation.tasks : [],
+    error: rawReconciliation?.error || null,
+  };
 
   const rawCards = Array.isArray(state?.payload?.cards) ? state.payload.cards : [];
   const next = rawCards
@@ -1278,6 +1464,7 @@ export function updateBoard(state, selected, opts = {}) {
         a.requiresRequestId,
         a.fields?.map((f) => [f.name, f.type, f.value, f.when, f.required]),
       ]),
+      reconciliation,
       next.map((a) => [
         a.key,
         a.column,

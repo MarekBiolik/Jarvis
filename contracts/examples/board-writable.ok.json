@@ -290,5 +290,31 @@
       ],
       "updatedAt": "2025-04-21T09:00:00.000Z"
     }
-  ]
+  ],
+  "reconciliation": {
+    "items": [
+      {
+        "task": "DEMO-4",
+        "key": "reconcile/DEMO-4/task",
+        "state": "decision",
+        "reason": "Review the reconciliation results.",
+        "chatUrl": "/chat?key=reconcile%2FDEMO-4%2Ftask",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "trigger": "manual",
+        "startedAt": 1760000000
+      }
+    ],
+    "recent": [
+      {
+        "task": "DEMO-1",
+        "key": "reconcile/DEMO-1/task",
+        "state": null,
+        "outcome": "in-sync",
+        "reason": "Board matches Jira and Bitbucket.",
+        "chatUrl": "/chat?key=reconcile%2FDEMO-1%2Ftask",
+        "finishedAt": 1759990000
+      }
+    ],
+    "tasks": ["DEMO-1", "DEMO-4"]
+  }
 }

@@ -91,6 +91,8 @@ Optional card fields (additive): `prState`, `prGate` (`kind` `ready`\|`merge`\|`
 
 `recoveryAttention` optionally lists `{id, reason}` for conversations requiring review. Hosts should exclude ordinary live waiting sessions and preserve unresolved questions and uncertain delivery. `chatUrl` identifies the owning card when several cards share a conversation.
 
+Optional board `reconciliation` `{items, recent, tasks?, error?}` lists task-level conversations that compare Jira, Brain, and PRs with the board. Omit the object when the host does not run reconciliation. `items` need attention (`state` `running` | `decision` | `data` | `error`) and the shell shows them in a strip under the Mine heading. `recent` are finished checks (`state` null, `outcome` `in-sync` | `applied`) and appear under Recent checks in the Mine Reconciliation menu. Each item has `task`, `key` (chat target of the task-level conversation), `state`, `reason`, and optional `chatUrl` (same-origin path only), `session`, `trigger`, `startedAt`, `finishedAt`, and `question`. `tasks` lists Jira keys the host accepts for a new check. `error` is an optional host message shown in the menu. A board-level action with id `reconcile` and a `task` field starts a check; Check again POSTs that action with the item's `task`. The shell uses English labels for states and outcomes; a host may still supply its own `action.label`. Read-only hosts may still publish `reconciliation` for display and must reject writes.
+
 ## Integrated chat
 
 The host declares `workflow.create` and `workflow.resume` in the chat target
