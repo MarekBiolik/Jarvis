@@ -7,6 +7,10 @@
   --g300: #B0B0B0;
   --g100: #DCDCDC;
   --danger: #ff9999;
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --settings-motion-offset: 6px;
+  --settings-placeholder-row: 3rem;
   --sans: "Roboto", Arial, sans-serif;
   --display: "Saira", "Roboto", Arial, sans-serif;
   --mono: "Roboto Mono", ui-monospace, monospace;
@@ -190,6 +194,30 @@ html[data-theme="light"] .brand-name {
   background: var(--g900);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
 }
+@media (prefers-reduced-motion: no-preference) {
+  #run-settings-pop {
+    transition: opacity var(--duration-fast) ease-in,
+      transform var(--duration-fast) ease-in, display var(--duration-fast) allow-discrete;
+  }
+  #run-settings-pop:not([hidden]) {
+    transition-duration: var(--duration-base);
+    transition-timing-function: ease-out;
+  }
+  #run-settings-pop[hidden] {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--settings-motion-offset)));
+    pointer-events: none;
+  }
+  @starting-style {
+    #run-settings-pop:not([hidden]) {
+      opacity: 0;
+      transform: translateY(calc(-1 * var(--settings-motion-offset)));
+    }
+  }
+}
+#run-settings-pop[hidden] { display: none; }
+.automation-placeholder { min-block-size: calc(4 * var(--settings-placeholder-row)); }
+.settings-sources-placeholder { min-block-size: var(--settings-placeholder-row); }
 .run-settings-head {
   display: flex;
   align-items: center;

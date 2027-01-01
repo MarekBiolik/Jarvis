@@ -22,8 +22,10 @@
   and exposes their host-authorized controls.
 - Optional `features.automation` enables draft `/api/automation` settings for a
   host-owned daily launch budget and paused/resumed schedules. The shell drafts
-  enabled/dailyCap edits until the settings panel closes; manual run POSTs are
-  allowed for `intake` and `pr` only (`{ operation, run: true }`).
+  enabled/dailyCap edits in Run settings and POSTs them on in-app dismissal,
+  including when switching to Orbit. A failed save retains the draft. Reopening
+  shows cached values and refreshes without replacing local edits. Manual run
+  POSTs are allowed for `intake` and `pr` only (`{ operation, run: true }`).
 - Board card `actions[]` may declare `kind` (`button` | `toggle`), `state` (toggles), optional `confirm`, `flow: "preview"` (preview → execute with token), optional `fields[]` (same as board actions, including `textarea` + initial `value`), and `requiresRequestId`. The shell does not interpret action ids; `pause` is an ordinary toggle. Toggle UI uses exact host `state` for the opaque key.
 - Optional card fields: `prState`, `prGate` (`ready`|`merge` × `pass`|`fail`|`unknown`, optional `reasons`/`checkedAt`/`stale`), `chatUrl` (same-origin path), `sessionHealth` (`offline`|`unknown`), `worktree`, `agent` (chat status bar).
 - Chat target card may include the same optional `worktree` / `agent` labels for the session footer.

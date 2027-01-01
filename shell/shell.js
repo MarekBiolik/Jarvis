@@ -118,12 +118,8 @@ function applyChrome() {
   paneOrbit.hidden = !onOrbit;
   paneOrbit.classList.toggle("on", onOrbit);
   // Keep settings usable across modes: move an open pop to the visible pane.
-  const runWasOpen = document.getElementById("run-settings-pop")?.hidden === false;
   const orbitWasOpen = document.getElementById("orbit-settings-pop")?.hidden === false;
-  if (onOrbit && runWasOpen) {
-    window.JarvisRunSettings?.setOpen(false);
-    window.JarvisOrbitShellSettings?.setOpen(true);
-  } else if (!onOrbit && orbitWasOpen) {
+  if (!onOrbit && orbitWasOpen) {
     window.JarvisOrbitShellSettings?.setOpen(false);
     window.JarvisRunSettings?.setOpen(true);
   }
@@ -178,19 +174,38 @@ function applyChrome() {
   setOrbitPaused(!onOrbit);
 }
 
-function navigate(next, { push = true } = {}) {
+let leavingRunSettings = false;
+
+async function navigate(next, { push = true } = {}) {
+  const moveSettings = next.mode === "orbit" && state.mode === "run" && runSettingsPop?.hidden === false;
+  if (leavingRunSettings) {
+    if (!push) history.replaceState({ mode: state.mode, runPane: state.runPane }, "", pathFor());
+    return;
+  }
+  if (moveSettings) {
+    leavingRunSettings = true;
+    let closed;
+    try {
+      closed = await window.JarvisRunSettings?.setOpen(false);
+    } finally {
+      leavingRunSettings = false;
+    }
+    if (closed === false) {
+      if (!push) history.replaceState({ mode: state.mode, runPane: state.runPane }, "", pathFor());
+      return;
+    }
+  }
   state.mode = next.mode;
   state.runPane = next.runPane ?? state.runPane;
   if (typeof next.openSystem === "boolean") state.openSystem = next.openSystem;
   applyChrome();
+  if (moveSettings) void window.JarvisOrbitShellSettings?.setOpen(true);
   const url = pathFor();
   const here = `${location.pathname}${location.search}`;
   if (push && url !== here) {
     history.pushState({ mode: state.mode, runPane: state.runPane }, "", url);
-  } else if (!push) {
-    history.replaceState({ mode: state.mode, runPane: state.runPane }, "", url);
   }
-  maybeOpenSystem();
+  if (push) maybeOpenSystem();
 }
 
 function wait(ms) {
@@ -396,10 +411,7 @@ btnSys?.addEventListener("click", () => {
 });
 
 window.addEventListener("popstate", () => {
-  const next = stateFromPath();
-  state.mode = next.mode;
-  state.runPane = next.runPane;
-  applyChrome();
+  void navigate(stateFromPath(), { push: false });
 });
 
 window.addEventListener("jarvis:run", (event) => {

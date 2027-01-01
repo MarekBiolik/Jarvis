@@ -11,8 +11,10 @@ const ICON_RUN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l1
 const ICON_CHEV_UP = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg>`;
 const ICON_CHEV_DOWN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg>`;
 
-/** @type {null | { baseline: object, draft: object, root: HTMLElement }} */
+/** @type {null | { baseline: object, draft: object, root: HTMLElement, readOnly: boolean }} */
 let session = null;
+let loading = null;
+let revision = 0;
 
 function cloneServices(state) {
   return {
@@ -67,13 +69,14 @@ function setPowerUi(power, { on, available, readOnly, label }) {
 }
 
 function applyServiceError(article, service) {
-  const err = article.querySelector(".automation-error");
+  const err = article.querySelector("[data-service-error]");
   if (service?.error) {
     if (err) err.textContent = service.error;
     else {
       const copy = article.querySelector(".automation-copy") || article;
       const next = document.createElement("p");
       next.className = "automation-error";
+      next.dataset.serviceError = "";
       next.textContent = service.error;
       copy.append(next);
     }
@@ -98,7 +101,10 @@ function applyRowUi(root, draft, readOnly) {
     const cap = hero.querySelector("[name=dailyCap]");
     const used = hero.querySelector("[data-usage-count]");
     const steppers = hero.querySelectorAll("[data-cap-step]");
-    if (cap && Number.isSafeInteger(dispatch.dailyCap)) cap.value = String(dispatch.dailyCap);
+    if (cap && cap !== document.activeElement) {
+      const value = Number.isFinite(dispatch.dailyCap) ? String(dispatch.dailyCap) : "";
+      if (cap.value !== value) cap.value = value;
+    }
     const capDisabled = readOnly || !dispatch.available || dispatch.dailyCap == null;
     if (cap) cap.disabled = capDisabled;
     for (const btn of steppers) btn.disabled = capDisabled;
@@ -134,71 +140,101 @@ async function postAutomation(body) {
   });
 }
 
-export async function loadAutomationSettings(root, { quiet = false } = {}) {
-  if (!root) return false;
-  session = null;
-  if (!quiet) root.textContent = "Loading automation settings…";
+export function loadAutomationSettings(root) {
+  if (!root) return;
+  if (loading) return loading;
+  loading = refreshAutomation(root).finally(() => {
+    loading = null;
+  });
+  return loading;
+}
+
+async function refreshAutomation(root) {
+  const started = revision;
+  if (!session && !root.childElementCount) {
+    root.innerHTML = `<div class="automation-placeholder" role="status">Loading automation settings…</div>`;
+  }
   try {
     const state = await apiJson("/api/automation");
-    render(root, state);
-    return true;
+    if (started !== revision) return;
+    if (!session) {
+      render(root, state);
+    } else {
+      const { baseline, draft, readOnly } = session;
+      for (const [id, values] of Object.entries(cloneServices(state))) {
+        for (const [field, value] of Object.entries(values)) {
+          if (draft[id][field] !== baseline[id][field]) continue;
+          if (field === "dailyCap" && document.activeElement?.name === "dailyCap") continue;
+          baseline[id][field] = draft[id][field] = value;
+        }
+      }
+      applyRowUi(root, draft, readOnly);
+    }
+    root.querySelector("[data-automation-load-error]")?.remove();
   } catch (error) {
-    root.replaceChildren();
-    const message = document.createElement("p");
+    if (started !== revision) return;
+    root.querySelector(".automation-placeholder")?.remove();
+    root.querySelector("[data-automation-load-error]")?.remove();
+    const notice = document.createElement("div");
+    notice.dataset.automationLoadError = "";
+    const message = document.createElement("span");
     message.setAttribute("role", "alert");
-    message.textContent = `Automation settings unavailable: ${error.message}`;
+    message.textContent = `${session ? "Could not refresh automation settings" : "Automation settings unavailable"}: ${error.message} `;
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "orbit-settings-primary";
     retry.textContent = "Retry";
     retry.addEventListener("click", () => loadAutomationSettings(root));
-    root.append(message, retry);
-    return false;
+    notice.append(message, retry);
+    root.append(notice);
   }
 }
 
-/** Persist draft toggles/cap when the settings panel closes. Manual ▶ runs stay immediate. */
-export async function flushAutomationSettings(root = session?.root) {
-  if (!session || (root && session.root !== root)) return true;
+export function hasAutomationChanges() {
+  if (!session || session.readOnly) return false;
   const { baseline, draft } = session;
-  const readOnly = window.__SHELL_CONFIG__?.readOnly === true;
-  if (readOnly) {
-    session = null;
-    return true;
-  }
+  return draft.dispatch.dailyCap !== baseline.dispatch.dailyCap ||
+    Object.keys(draft).some((id) => draft[id].paused !== baseline[id].paused);
+}
+
+/** Persist draft toggles/cap when the settings panel closes. Manual ▶ runs stay immediate. */
+export async function flushAutomationSettings() {
+  if (!hasAutomationChanges()) return true;
+  const { baseline, draft, root } = session;
+  const status = root.querySelector("[data-automation-status]");
+  revision += 1;
 
   const ops = ["dispatch", ...MANUAL_ROWS.map((r) => r.id)];
   try {
-    if (
-      Number.isSafeInteger(draft.dispatch.dailyCap) &&
-      draft.dispatch.dailyCap !== baseline.dispatch.dailyCap
-    ) {
-      if (draft.dispatch.dailyCap < 1) {
-        session.root.querySelector("[name=dailyCap]")?.focus();
-        return false;
+    if (draft.dispatch.dailyCap !== baseline.dispatch.dailyCap) {
+      if (!Number.isSafeInteger(draft.dispatch.dailyCap) || draft.dispatch.dailyCap < 1) {
+        throw new Error("Enter a positive integer for the daily limit.");
       }
       await postAutomation({ operation: "dailyCap", value: draft.dispatch.dailyCap });
       baseline.dispatch.dailyCap = draft.dispatch.dailyCap;
     }
 
     for (const id of ops) {
-      const nextOn = enabledOf(draft[id]);
-      const prevOn = enabledOf(baseline[id]);
-      if (nextOn === prevOn) continue;
-      if (draft[id].available !== true) continue;
+      if (draft[id].paused === baseline[id].paused) continue;
+      if (!draft[id].available) throw new Error(`${id} automation is unavailable.`);
+      const nextOn = !draft[id].paused;
       await postAutomation({ operation: id, enabled: nextOn });
       baseline[id].paused = !nextOn;
       draft[id].paused = !nextOn;
     }
-    session = null;
+    if (status) {
+      status.hidden = true;
+      status.textContent = "";
+    }
     return true;
   } catch (error) {
-    const status = session.root.querySelector("[data-automation-status]");
     if (status) {
       status.hidden = false;
       status.textContent = `Not saved: ${error.message}`;
     }
     return false;
+  } finally {
+    revision += 1;
   }
 }
 
@@ -228,7 +264,7 @@ function render(root, state) {
 
   const baseline = cloneServices(state);
   const draft = cloneServices(state);
-  session = { baseline, draft, root };
+  session = { baseline, draft, root, readOnly };
 
   root.innerHTML = `
     <section class="automation-settings" aria-labelledby="automation-title">
@@ -264,8 +300,7 @@ function render(root, state) {
   cap.inputMode = "numeric";
   cap.setAttribute("aria-label", "Daily agent launch limit");
   cap.addEventListener("input", () => {
-    const value = Number(cap.value);
-    draft.dispatch.dailyCap = Number.isSafeInteger(value) ? value : draft.dispatch.dailyCap;
+    draft.dispatch.dailyCap = cap.valueAsNumber;
     status.hidden = true;
     status.textContent = "";
   });

@@ -2,7 +2,10 @@
 import { apiJson } from "./lib/http.js";
 import { orbitRefreshSrc, settingsPopForMode } from "./lib/settings-chrome.js";
 import { slugifySourceId, uniqueSourceId } from "./lib/settings-sources.js";
-import { flushAutomationSettings, loadAutomationSettings } from "./automation-settings.js";
+import { flushAutomationSettings, hasAutomationChanges, loadAutomationSettings } from "./automation-settings.js";
+
+const sourceLoads = new WeakMap();
+let runClose = null;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -128,18 +131,49 @@ function reindexFieldErrors(list, prefix) {
   });
 }
 
-async function loadAndRender(root) {
-  const config = window.__SHELL_CONFIG__;
-  const features = window.__SHELL_FEATURES__;
-  if (!root || !features?.settings) return;
+function loadAndRender(root, { cached = false } = {}) {
+  if (!root || !window.__SHELL_FEATURES__?.settings) return;
+  if (cached && sourceLoads.has(root)) return sourceLoads.get(root);
+  const load = refreshSources(root, cached).finally(() => {
+    if (sourceLoads.get(root) === load) sourceLoads.delete(root);
+  });
+  if (cached) sourceLoads.set(root, load);
+  return load;
+}
 
-  let data;
-  try {
-    data = await apiJson("/api/settings");
-  } catch (err) {
-    root.innerHTML = `<p class="sub" role="alert">${escapeHtml(err.message)}</p>`;
-    return;
+async function refreshSources(root, cached) {
+  const initialRevision = root.__saveRevision;
+  const current = () => !cached || (
+    initialRevision === root.__saveRevision && !root.__hasSettingsChanges?.() &&
+    !root.querySelector("[data-settings-form]")?.contains(document.activeElement)
+  );
+  if (cached && !root.childElementCount) {
+    root.innerHTML = `<div class="settings-sources-placeholder" role="status">Loading settings…</div>`;
   }
+  try {
+    const data = await apiJson("/api/settings");
+    if (!current()) return;
+    root.querySelector("[data-source-load-error]")?.remove();
+    if (!cached || root.__sourceData !== JSON.stringify(data)) renderSettingsForm(root, data, cached);
+  } catch (err) {
+    if (!current()) return;
+    if (!cached) {
+      root.innerHTML = `<p class="sub" role="alert">${escapeHtml(err.message)}</p>`;
+      return;
+    }
+    root.querySelector(".settings-sources-placeholder")?.remove();
+    root.querySelector("[data-source-load-error]")?.remove();
+    const notice = document.createElement("div");
+    notice.dataset.sourceLoadError = "";
+    notice.innerHTML = `<span role="alert">${root.__sourceData ? "Could not refresh settings" : "Settings unavailable"}: ${escapeHtml(err.message)} </span><button type="button" class="orbit-settings-primary">Retry</button>`;
+    notice.querySelector("button").addEventListener("click", () => loadAndRender(root, { cached }));
+    root.append(notice);
+  }
+}
+
+function renderSettingsForm(root, data, cached) {
+  const config = window.__SHELL_CONFIG__;
+  root.__sourceData = JSON.stringify(data);
 
   const write = canWriteSettings(config);
   const projectsReadOnly = data.projectsReadOnly === true || !write;
@@ -249,13 +283,40 @@ async function loadAndRender(root) {
     event.preventDefault();
   });
 
-  root.__persistSettings = () => persistSettingsForm(root, { write, projectsReadOnly, config, dataRef: () => data, setData: (next) => { data = next; } });
+  const serialize = () => collectSettingsForm(root, { projectsReadOnly, data });
+  let baseline = cached ? JSON.stringify(serialize()) : null;
+  let edited = false;
+  if (cached && write) {
+    form?.addEventListener("input", () => { edited = true; });
+    form?.addEventListener("change", () => { edited = true; });
+    form?.addEventListener("click", (event) => {
+      if (event.target.closest("[data-add], [data-remove]")) edited = true;
+    });
+  }
+  root.__hasSettingsChanges = () => write && edited && baseline !== JSON.stringify(serialize());
+  root.__persistSettings = () => persistSettingsForm(root, {
+    write, config, body: serialize(), cached,
+    setData: (next) => {
+      if (cached) {
+        for (const kind of ["skills", "projects"]) {
+          const rows = root.querySelectorAll(`[data-list="${kind}"] .settings-row`);
+          for (let i = 0; i < rows.length; i += 1) {
+            const id = next[kind]?.[i]?.id;
+            if (id) rows[i].dataset.id = id;
+          }
+        }
+      }
+      data = next;
+      root.__sourceData = JSON.stringify(next);
+      if (cached) {
+        baseline = JSON.stringify(serialize());
+        edited = false;
+      }
+    },
+  });
 }
 
-async function persistSettingsForm(root, { write, projectsReadOnly, config, dataRef, setData }) {
-  if (!write || !root?.querySelector("[data-settings-form]")) return true;
-  const status = root.querySelector("[data-status]");
-  const data = dataRef();
+function collectSettingsForm(root, { projectsReadOnly, data }) {
   const usedIds = new Set();
   // Preserve existing ids (including read-only repositories) so graph node ids stay stable.
   for (const row of root.querySelectorAll(".settings-row")) {
@@ -280,10 +341,15 @@ async function persistSettingsForm(root, { write, projectsReadOnly, config, data
       return { id, label, path, color };
     });
 
-  const body = {
+  return {
     skills: collect("skills"),
     projects: projectsReadOnly ? data.projects : collect("projects"),
   };
+}
+
+async function persistSettingsForm(root, { write, config, body, cached, setData }) {
+  if (!write || !root?.querySelector("[data-settings-form]")) return true;
+  const status = root.querySelector("[data-status]");
   root.querySelectorAll("[data-field-error]").forEach((el) => {
     el.hidden = true;
     el.textContent = "";
@@ -301,7 +367,7 @@ async function persistSettingsForm(root, { write, projectsReadOnly, config, data
         status.hidden = false;
         status.textContent = `Orbit map refresh failed: ${refreshed.error}`;
       }
-      return false;
+      return cached && !window.__SHELL_FEATURES__?.orbit;
     }
     if (status) {
       status.hidden = true;
@@ -325,37 +391,76 @@ async function persistSettingsForm(root, { write, projectsReadOnly, config, data
   }
 }
 
-async function setOpenFor(key, open) {
+function closeRun(target, restoreFocus) {
+  if (runClose) return runClose;
+  const hide = () => {
+    target.pop.inert = true;
+    target.pop.hidden = true;
+    syncGear(false);
+    if (restoreFocus) gearEl()?.focus();
+    return true;
+  };
+  const automationDirty = hasAutomationChanges();
+  const sourcesDirty = target.root?.__hasSettingsChanges?.();
+  if (!automationDirty && !sourcesDirty) return hide();
+  target.pop.setAttribute("aria-busy", "true");
+  const contents = [target.closeBtn, ...target.pop.querySelectorAll(":scope > div:not(.run-settings-head)")]
+    .filter(Boolean);
+  for (const child of contents) child.inert = true;
+  if (target.root) target.root.__saveRevision = (target.root.__saveRevision ?? 0) + 1;
+  runClose = (async () => {
+    try {
+      if (automationDirty && !await flushAutomationSettings()) return false;
+      if (sourcesDirty && !await target.root.__persistSettings()) return false;
+      return hide();
+    } finally {
+      target.pop.removeAttribute("aria-busy");
+      for (const child of contents) child.inert = false;
+      if (!target.pop.hidden && restoreFocus) {
+        const cap = target.pop.querySelector("[name=dailyCap]:invalid");
+        (cap ?? target.closeBtn)?.focus();
+      }
+      if (target.root) target.root.__saveRevision += 1;
+      runClose = null;
+    }
+  })();
+  return runClose;
+}
+
+async function setOpenFor(key, open, { restoreFocus = false } = {}) {
   const all = pops();
   const target = all[key];
-  if (!target?.pop) return;
+  if (!target?.pop) return true;
+  if (key === "run" && runClose) return runClose;
   if (open) {
     for (const other of Object.values(all)) {
       if (other.key !== key && other.pop) other.pop.hidden = true;
     }
     target.pop.hidden = false;
+    if (key === "run") target.pop.inert = false;
     syncGear(true);
-    await loadAndRender(target.root);
-    if (key === "run" && window.__SHELL_FEATURES__?.automation) {
-      await loadAutomationSettings(document.getElementById("automation-settings"));
+    if (key === "run") {
+      void loadAndRender(target.root, { cached: true });
+      if (window.__SHELL_FEATURES__?.automation) {
+        void loadAutomationSettings(document.getElementById("automation-settings"));
+      }
+    } else {
+      await loadAndRender(target.root);
     }
-    return;
+    return true;
   }
 
-  if (key === "run" && window.__SHELL_FEATURES__?.automation) {
-    const automationOk = await flushAutomationSettings(
-      document.getElementById("automation-settings"),
-    );
-    if (!automationOk) return;
-  }
+  if (target.pop.hidden) return true;
+  if (key === "run") return closeRun(target, restoreFocus);
   if (typeof target.root?.__persistSettings === "function") {
     const settingsOk = await target.root.__persistSettings();
-    if (!settingsOk) return;
+    if (!settingsOk) return false;
   }
 
   target.pop.hidden = true;
   const anyOpen = Object.values(all).some((p) => p.pop && !p.pop.hidden);
   if (!anyOpen) syncGear(false);
+  return true;
 }
 
 function bindGear() {
@@ -372,9 +477,21 @@ function bindGear() {
   });
   for (const entry of Object.values(all)) {
     entry.closeBtn?.addEventListener("click", () => {
-      void setOpenFor(entry.key, false);
+      void setOpenFor(entry.key, false, { restoreFocus: true });
     });
   }
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || all.run.pop?.hidden ||
+        currentMode() !== "run") return;
+    event.preventDefault();
+    void setOpenFor("run", false, { restoreFocus: true });
+  });
+  document.addEventListener("click", (event) => {
+    if (all.run.pop?.hidden || currentMode() !== "run" ||
+        all.run.pop?.contains(event.target) || gear?.contains(event.target) ||
+        event.target.closest?.('[data-mode="orbit"]')) return;
+    void setOpenFor("run", false);
+  });
 
   window.JarvisRunSettings = {
     setOpen(open) {
