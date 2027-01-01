@@ -143,7 +143,8 @@ export function sameOriginChatPath(raw, origin = globalThis.location?.origin) {
 
 function asPrGate(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const kind = raw.kind === "merge" ? "merge" : raw.kind === "ready" ? "ready" : null;
+  const kind = raw.kind === "merge" ? "merge" : raw.kind === "ready" ? "ready"
+    : raw.kind === "checks" ? "checks" : null;
   if (!kind) return null;
   let status =
     raw.status === "pass" || raw.status === "fail" || raw.status === "unknown"
