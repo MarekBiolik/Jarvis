@@ -151,8 +151,8 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["ready", "merge"],
-          "description": "READY or MERGE gate; host-authored, not derived from phase or PR URL."
+          "enum": ["ready", "merge", "checks"],
+          "description": "READY, MERGE, or CHECKS gate; host-authored, not derived from phase or PR URL."
         },
         "status": {
           "type": "string",

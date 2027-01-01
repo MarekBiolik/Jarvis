@@ -93,7 +93,8 @@ function prGateIcon(gate, prState) {
   const visual = prStatusVisual(prState, gate);
   const reasons = (gate?.reasons ?? []).map((r) => String(r).trim()).filter(Boolean);
   const readyLabel =
-    gate?.kind === "merge" ? "Ready to merge" : "Ready for review";
+    gate?.kind === "checks" ? "PR checks passed"
+      : gate?.kind === "merge" ? "Ready to merge" : "Ready for review";
   const glyph =
     visual === "pass" ? "✓" : visual === "fail" ? "✗" : visual === "merged" ? "" : "·";
 

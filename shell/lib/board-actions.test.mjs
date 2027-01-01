@@ -132,6 +132,16 @@ test("normalizeBoardPayload keeps notices, boardActions, prGate, chatUrl", () =>
   assert.deepEqual(card.recoveryAttention, [{ id: "session-1", reason: "Question needs review" }]);
 });
 
+test("implement PR checks remain distinct from ready and merge gates", () => {
+  const result = normalizeBoardPayload({
+    columns: [{ id: "implement", label: "Implement" }],
+    cards: [{ key: "p/T-1/a", task: "T-1", phase: "implement",
+      prGate: { kind: "checks", status: "pass", stale: false, reasons: [] } }],
+  });
+  assert.equal(result.payload.cards[0].prGate.kind, "checks");
+  assert.equal(result.payload.cards[0].prGate.status, "pass");
+});
+
 test("stale prGate pass is normalized away from looking current", () => {
   const result = normalizeBoardPayload({
     columns: [{ id: "pr-maintain", label: "MAINTAIN" }],
